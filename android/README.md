@@ -74,7 +74,7 @@ Disabled in this fork's Android security baseline: no accessibility service regi
 
 ## Build
 
-Needs JDK 17, the Android SDK (platform 35, NDK 27) and Rust's Android targets.
+DNZ AI CI uses JDK 21, Android SDK platform 36, Build Tools 36.0.0, NDK 27.2.12479018 and Rust's aarch64-linux-android target. AGP 9.3.1, Kotlin 2.4.21 and Gradle 9.6.1 are retained. These versions are pinned in Gradle and the CI workflow. The APK is debug-signed for testing only, not a production release.
 
 ```
 cd frontend && npm run build:tauri

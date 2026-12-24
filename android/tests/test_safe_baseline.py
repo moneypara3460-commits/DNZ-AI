@@ -9,6 +9,16 @@ NS = "{http://schemas.android.com/apk/res/android}"
 
 
 class SafeBaseline(unittest.TestCase):
+    def test_android_toolchain_consistency(self):
+        gradle = (MAIN.parents[1] / "build.gradle.kts").read_text()
+        workflow = (ROOT / ".github/workflows/dnz-android.yml").read_text()
+        for setting in ('compileSdk = 36', 'targetSdk = 36', 'buildToolsVersion = "36.0.0"', 'ndkVersion = "27.2.12479018"'):
+            self.assertIn(setting, gradle)
+        for package in ("platforms;android-36", "build-tools;36.0.0", "ndk;27.2.12479018"):
+            self.assertIn(package, workflow)
+        self.assertNotIn("platforms;android-37", workflow)
+        self.assertIn("Verify APK signature, architecture and manifest", workflow)
+
     def test_no_accessibility_service(self):
         manifest = ET.parse(MAIN / "AndroidManifest.xml")
         for service in manifest.findall(".//service"):
