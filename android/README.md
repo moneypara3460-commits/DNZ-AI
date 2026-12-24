@@ -1,4 +1,4 @@
-# Open Ultron for Android
+# DNZ AI for Android (development fork)
 
 The Ultron HUD on your phone. It runs in two modes and switches by itself:
 
@@ -68,20 +68,9 @@ The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "wh
 - What you asked it to remember stays on the phone and is given to your AI with each question. Passwords, codes
   and card numbers are never kept.
 
-## Pilot (Android 11 or newer)
+## Pilot
 
-Tap the crosshair and say what to do: "open Clock and set an alarm for 7". Ultron reads the
-names of the buttons on the screen, asks your AI for the next step, and taps, types or scrolls.
-
-- Off until you allow **Ultron Pilot** in Android's Accessibility settings. It switches itself off
-  after 5 quiet minutes, and stops when the phone locks.
-- The words on the screen go to the AI you chose. Card numbers and one-time codes are hidden first.
-- It asks on its own bar before sending, buying, deleting, installing and similar taps. It never
-  types into password boxes, and refuses banking, payment, wallet and password apps.
-- **STOP** on the bar stops it at once.
-- It is a helper, not a promise: it can tap the wrong thing. Watch it work.
-
-It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT): see [CREDITS.md](CREDITS.md).
+Disabled in this fork's Android security baseline: no accessibility service registration or callable Pilot commands. Native instant commands and voice remain available in principle; build and runtime testing are required. Do not install upstream APKs as DNZ AI. Do not disable Play Protect. Original upstream credits remain in [CREDITS.md](CREDITS.md).
 
 ## Build
 
