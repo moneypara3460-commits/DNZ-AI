@@ -182,25 +182,44 @@ function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: Ge
   const [note, setNote] = useState('');
   const s = gemma?.state ?? 'none';
   const pct = Math.min(100, Math.round((gemma?.done ?? 0) * 100));
-  const get = () => (setNote(''), void gemmaGet().catch((e) => setNote(errorText(e))));
+  const [busy, setBusy] = useState(false);
+  const [confirmMobile, setConfirmMobile] = useState(false);
+  const get = async (allowMetered: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setConfirmMobile(false);
+    setNote('');
+    try { await gemmaGet(allowMetered); }
+    catch (e) { setNote(errorText(e)); }
+    finally { setBusy(false); }
+  };
   return (
     <>
-      <h2>Gemma on this phone</h2>
+      <h2>Telefonda Gemma</h2>
       <p>Google’s free AI runs inside your phone. It answers and sees pictures without internet, and nothing you say leaves the phone. Cloud keys are smarter and easier on the battery.</p>
       {gemma?.lowMemory && s !== 'ready' && <p className="pu-warn">This phone has less than 6 GB of memory, so Gemma may be very slow or close by itself. A free key works better here.</p>}
       {(s === 'none' || s === 'failed') && (
         <>
           {s === 'failed' && !note && <p role="status">The download didn’t finish. Try again.</p>}
-          <button className="jv-reset jv-go" onClick={get}>Download (2.5 GB, on Wi‑Fi)</button>
+          <button className="jv-reset jv-go" disabled={busy} onClick={() => void get(false)}>Wi-Fi ile indir (2,5 GB)</button>
+          <button className="jv-reset" disabled={busy} onClick={() => setConfirmMobile(true)}>Mobil veri ile indir (2,5 GB)</button>
         </>
       )}
       {(s === 'loading' || s === 'waiting' || s === 'checking') && (
         <>
           <progress max={100} value={s === 'checking' ? 100 : pct} aria-label="Gemma download" />
           <p role="status">
-            {s === 'checking' ? 'Checking the download…' : s === 'waiting' ? `Waiting for Wi‑Fi (${pct}%)` : `${pct}%. You can leave Ultron, it goes on.`}
+            {s === 'checking' ? 'Checking the download…' : s === 'waiting' ? (gemma?.allowMetered ? `Ağ veya Android indirme yöneticisi bekleniyor (${pct}%)` : `Wi-Fi bekleniyor (${pct}%)`) : `${pct}%. You can leave Ultron, it goes on.`}
           </p>
+          {s === 'waiting' && !gemma?.allowMetered && <button className="jv-reset" disabled={busy} onClick={() => setConfirmMobile(true)}>Mobil veri ile indir (2,5 GB)</button>}
         </>
+      )}
+      {confirmMobile && (s === 'none' || s === 'failed' || s === 'waiting') && (
+        <div className="pu-cost" role="alertdialog" aria-label="Mobil veri kullanımı">
+          <p>Model yaklaşık 2,5 GB mobil internet kullanır. Operatörünüz ücret alabilir. Önceki kısmi indirme varsa baştan başlayacaktır.</p>
+          <button className="jv-reset jv-go" disabled={busy} onClick={() => void get(true)}>Onaylıyorum, mobil veriyle indir</button>
+          <button className="jv-reset" disabled={busy} onClick={() => setConfirmMobile(false)}>Vazgeç</button>
+        </div>
       )}
       {s === 'ready' && (
         <>

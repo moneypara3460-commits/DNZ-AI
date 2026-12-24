@@ -53,6 +53,11 @@ class Turn {
 }
 
 @InvokeArg
+class GemmaDownloadArgs {
+    var allowMetered: Boolean = false
+}
+
+@InvokeArg
 class GemmaArgs {
     var system: String = ""
     var turns: Array<Turn> = emptyArray()
@@ -226,15 +231,19 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun gemmaget(invoke: Invoke) {
+        val args = invoke.parseArgs(GemmaDownloadArgs::class.java)
+        if (checking) return invoke.reject("Model verification is in progress.")
+        if (model.exists()) return invoke.resolve()
         val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("This phone has no storage for it")
         downloads.remove(prefs.getLong(ID, -1))
         clearParts()
         if (dir.usableSpace < SIZE + 500_000_000) return invoke.reject("Gemma needs 3 GB of free space. Clear some and try again.")
         val r = DownloadManager.Request(Uri.parse(MODEL_URL))
-            .setTitle("Gemma for Ultron")
+            .setTitle("Gemma for DNZ AI")
             .setDestinationInExternalFilesDir(activity, null, "gemma.part")
-            .setAllowedOverMetered(false) // 2.5 GB: not on mobile data
-        prefs.edit().putLong(ID, downloads.enqueue(r)).remove(GPU_STRIKES).remove(FAILED).commit()
+            .setAllowedOverMetered(args.allowMetered) // Only after explicit user consent.
+            .setAllowedOverRoaming(false)
+        prefs.edit().putLong(ID, downloads.enqueue(r)).putBoolean("allow_metered", args.allowMetered).remove(GPU_STRIKES).remove(FAILED).commit()
         invoke.resolve()
     }
 
@@ -247,6 +256,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }.totalMem
         out.put("lowMemory", ram < 5_500_000_000) // phones sold as "6 GB" report a little less
         out.put("done", 0)
+        out.put("allowMetered", prefs.getBoolean("allow_metered", false))
         out.put("state", when {
             model.exists() -> "ready"
             checking -> "checking"

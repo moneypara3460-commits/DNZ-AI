@@ -82,3 +82,7 @@ cd ../android && ../frontend/node_modules/.bin/tauri android build --apk --debug
 ```
 
 The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`.
+
+### Metered network downloads (DNZ AI)
+
+Wi-Fi is the default. The setup screen offers an explicit confirmation for approximately 2.5 GB of metered mobile data, including when the Wi-Fi-only request is waiting. Switching restarts a partial download. Roaming is disabled. Android DownloadManager or carrier limits can still delay the transfer. The pinned model URL and SHA-256 verification are unchanged.
