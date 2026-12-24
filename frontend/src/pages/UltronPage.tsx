@@ -67,7 +67,7 @@ const KOKORO_VOICES = [
 type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'tr-TR';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -139,9 +139,15 @@ function loadSettings(): Settings {
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    if (onPhone() && saved.dnzTurkishDefault !== 1) {
+      saved.lang = 'tr-TR';
+      if (!saved.callMe || saved.callMe === 'sir') saved.callMe = '';
+      saved.dnzTurkishDefault = 1;
+      localStorage.setItem('ultron.settings', JSON.stringify(saved));
+    }
     return { ...DEFAULTS, ...saved };
   } catch {
-    return DEFAULTS;
+    return onPhone() ? { ...DEFAULTS, lang: 'tr-TR', callMe: '' } : DEFAULTS;
   }
 }
 
@@ -152,13 +158,16 @@ function systemPrompt(s: Settings, brief = false): string {
       ? 'Reply in one to three short spoken sentences.'
       : 'Reply thoroughly but conversationally, in short spoken sentences.';
   const language =
-    s.lang === 'pt-BR'
+    s.lang === 'tr-TR'
+      ? 'Doğal, akıcı Türkiye Türkçesiyle cevap ver. İngilizce hitaplar ve çeviri kokan ifadeler kullanma. Günlük, anlaşılır cümleler kur.'
+      : s.lang === 'pt-BR'
       ? 'Always reply in Brazilian Portuguese, whatever language the request is in. Address the user as "senhor".'
       : s.lang === 'hi-IN'
       ? 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).'
       : // Hindi in Latin letters ("haan sir") goes to the English voice and comes out mangled.
         'Reply in English. If the user speaks Hindi or Hinglish, reply in simple Hindi written in Devanagari script ' +
         '(keep English tech words in Latin letters). Never write Hindi words in Latin letters: the voice cannot say them.';
+  if (s.lang === 'tr-TR') return `Sen DNZ AI adlı kişisel yapay zekâ asistanısın. ${language} ${s.replyStyle === 'short' ? 'Bir ila üç kısa cümle kur.' : 'Gerektiğinde ayrıntılı anlat.'} Bilmediğin şeyleri uydurma. Modelin sorulursa kullandığın altyapıyı dürüstçe açıkla. Sesli okumaya uygun düz metin kullan. ${s.callMe ? `Kullanıcıya ara sıra ${s.callMe} diye hitap et.` : ''}`;
   if (brief)
     return (
       'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
@@ -910,7 +919,9 @@ export function UltronPage() {
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = /[\u0900-\u097f]/.test(text);
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang).catch(() => undefined).then(resolve);
+        if (onPhone()) return void speakNative(text, hindi && s.lang !== 'tr-TR' ? 'hi-IN' : s.lang).catch((e) => {
+          setLog((l) => [...l, { role: 'system', text: `Seslendirme: ${(e as Error)?.message ?? e}` }]);
+        }).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
         const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
@@ -2230,6 +2241,7 @@ export function UltronPage() {
             <label>
               Language you speak
               <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
+                <option value="tr-TR">Türkçe (Türkiye)</option>
                 <option value="en-IN">English (India)</option>
                 <option value="en-GB">English (UK)</option>
                 <option value="en-US">English (US)</option>

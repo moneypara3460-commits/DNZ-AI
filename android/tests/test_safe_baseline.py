@@ -39,5 +39,15 @@ class SafeBaseline(unittest.TestCase):
         for forbidden in ("allowPilot", "Allow restricted settings", "onClick={p.onPilot}"):
             self.assertNotIn(forbidden, source)
 
+    def test_turkish_voice_and_prompt(self):
+        page = (ROOT / "frontend/src/pages/UltronPage.tsx").read_text()
+        voice = (MAIN / "java/com/ultron/phone/VoicePlugin.kt").read_text()
+        self.assertIn('saved.lang = \'tr-TR\'', page)
+        self.assertIn('value="tr-TR"', page)
+        self.assertIn("Doğal, akıcı Türkiye Türkçesiyle cevap ver", page)
+        self.assertIn('it.locale.language == "tr"', voice)
+        self.assertIn("!it.isNetworkConnectionRequired", voice)
+        self.assertIn("t.setVoice(turkish)", voice)
+
 if __name__ == "__main__":
     unittest.main()
