@@ -19,6 +19,7 @@ import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
+import { parseTurkishPhoneCommand, describePhoneCommand, requestPhoneApproval } from '../lib/phoneControl';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -362,6 +363,7 @@ export function UltronPage() {
   }, []);
 
   const [phase, setPhase] = useState<Phase>('idle');
+  const [phoneApproval, setPhoneApproval] = useState<{ label: string; decide: (ok: boolean) => void } | null>(null);
   useEffect(() => {
     if (!flying || phase !== 'idle') return;
     const quiet = setTimeout(() => setFlying(false), 5 * 60_000);
@@ -953,6 +955,7 @@ export function UltronPage() {
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
     async (text: string, spoken = false) => {
+      abortRef.current?.abort();
       const runId = ++runIdRef.current;
       const abort = new AbortController();
       abortRef.current = abort;
@@ -975,8 +978,16 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
-      const command = onPhone() ? parseCommand(text, isSynced()) : null;
-      const did = (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
+      const command = onPhone() ? (parseTurkishPhoneCommand(text, isSynced()) ?? parseCommand(text, isSynced())) : null;
+      let did: string | false | null = null;
+      if (command) {
+        const label = describePhoneCommand(command);
+        const allowed = await requestPhoneApproval(label, abort.signal, setPhoneApproval);
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        did = allowed ? (await runCommand(command)) ?? 'Telefon bu işlemi tamamlayamadı.' : 'İşlem iptal edildi.';
+      } else {
+        did = onPhone() && !isSynced() && memoryCommand(text);
+      }
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });
@@ -1430,8 +1441,8 @@ export function UltronPage() {
     window.addEventListener('offline', warm);
     return () => window.removeEventListener('offline', warm);
   }, [link, setup]);
-  useBack(onPhone() && (!!pilotCard || support || vision || !!sheet || showSettings || scan || !!setup), () =>
-    support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? setShowSettings(false) : sheet ? setSheet(null) : setVision(false),
+  useBack(onPhone() && (!!phoneApproval || !!pilotCard || support || vision || !!sheet || showSettings || scan || !!setup), () =>
+    phoneApproval ? phoneApproval.decide(false) : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? setShowSettings(false) : sheet ? setSheet(null) : setVision(false),
   );
 
   useEffect(() => {
@@ -1705,6 +1716,19 @@ export function UltronPage() {
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
+      {onPhone() && phoneApproval && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-5" onClick={() => phoneApproval.decide(false)}>
+          <section role="dialog" aria-modal="true" aria-label="Telefon işlem onayı" className="w-full max-w-md space-y-4 rounded-2xl border border-zinc-600 bg-zinc-900 p-5 text-white" onClick={e => e.stopPropagation()}>
+            <h2 className="text-xl font-semibold">Telefon işlem onayı</h2>
+            <p className="break-words">{phoneApproval.label}</p>
+            <p className="text-sm text-zinc-300">Yalnızca bu işlem için geçerli. 30 saniye sonra iptal edilir.</p>
+            <div className="flex gap-3">
+              <button type="button" className="flex-1 rounded-lg border border-zinc-500 p-3" onClick={() => phoneApproval.decide(false)}>İptal</button>
+              <button type="button" className="flex-1 rounded-lg bg-cyan-300 p-3 font-semibold text-zinc-950" onClick={() => phoneApproval.decide(true)}>Onayla</button>
+            </div>
+          </section>
+        </div>
+      )}
       {onPhone() ? (
         <PhoneHud
           phase={phase}
