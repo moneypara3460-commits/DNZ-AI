@@ -63,9 +63,7 @@ def evaluate(record: dict) -> dict:
     if record.get("suite_sha256") != _digest(CASES):
         raise ValueError("suite fingerprint mismatch")
     revision = record.get("revision")
-    if not isinstance(revision, str) or not re.fullmatch(
-        r"[0-9a-f]{40}", revision
-    ):
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("revision must be a full lowercase Git commit SHA")
     answers = record.get("answers")
     expected = {key for key, _, _ in CASES}

@@ -20,9 +20,7 @@ CAPABILITIES = {
     "scheduler": "src/ultron/scheduler/scheduler.py",
     "sandbox": "src/ultron/sandbox/runner.py",
     "self_dev": "src/ultron/server/self_dev.py",
-    "benchmark_gate": (
-        "src/ultron/learning/spec_search/gate/benchmark_gate.py"
-    ),
+    "benchmark_gate": ("src/ultron/learning/spec_search/gate/benchmark_gate.py"),
 }
 
 
@@ -107,9 +105,7 @@ def main() -> None:
         if args.command == "inventory":
             report = inventory(args.root)
         else:
-            report = compare(
-                _read_report(args.baseline), _read_report(args.candidate)
-            )
+            report = compare(_read_report(args.baseline), _read_report(args.candidate))
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(report, indent=2, allow_nan=False))
