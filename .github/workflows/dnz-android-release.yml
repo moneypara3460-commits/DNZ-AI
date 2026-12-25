@@ -1,0 +1,197 @@
+name: DNZ AI Android Release Candidate
+
+on:
+  push:
+    branches: [test/dnz-android-lab-v06]
+    paths:
+      - 'android/**'
+      - 'frontend/**'
+      - '.github/workflows/dnz-android-release.yml'
+  workflow_dispatch:
+    inputs:
+      sign_release:
+        description: 'Sign the reviewed main revision using the protected release environment'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dnz-android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Android source safety checks
+        run: python3 -m unittest discover -s android/tests -v
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend checks
+        working-directory: frontend
+        run: |
+          npm install --global npm@11.19.0
+          npm ci
+          node --test scripts/check-audit.node-test.mjs
+          status=0
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || status=$?
+          cat "$RUNNER_TEMP/npm-audit.json"
+          test "$status" -le 1
+          node scripts/check-audit.mjs "$RUNNER_TEMP/npm-audit.json"
+          npm test
+          npm run build:tauri
+
+  unsigned:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android toolchain
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager --install --channel=0 "platforms;android-36" "ndk;27.2.12479018" "build-tools;36.0.0"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -f "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+          java -version
+          rustc --version
+          node --version
+          sdkmanager --list_installed
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm install --global npm@11.19.0
+          npm ci
+          npm run build:tauri
+      - name: Build unsigned ARM64 release candidate
+        working-directory: android
+        run: ../frontend/node_modules/.bin/tauri android build --apk --target aarch64
+      - name: Validate unsigned release candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-unsigned
+          mapfile -t apks < <(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > dist-unsigned/manifest.txt
+          "$tools/aapt2" dump badging "$apk" > dist-unsigned/badging.txt
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo "Expected unsigned release APK, refusing pre-signed artifact"
+            exit 1
+          fi
+          grep -q "package: name='com.ultron.phone'" dist-unsigned/badging.txt
+          grep -q "arm64-v8a" dist-unsigned/badging.txt
+          ! grep -Eq 'application-debuggable' dist-unsigned/badging.txt
+          ! grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-unsigned/manifest.txt
+          ! grep -Ei 'usesCleartextTraffic.*(0xffffffff|true)' dist-unsigned/manifest.txt
+          cp "$apk" dist-unsigned/DNZ-AI-arm64-unsigned.apk
+          (cd dist-unsigned && sha256sum DNZ-AI-arm64-unsigned.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DNZ-AI-arm64-unsigned
+          path: dist-unsigned/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_release == true && github.ref == 'refs/heads/main'
+    needs: unsigned
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: android-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install signing tools
+        run: sdkmanager --install --channel=0 "build-tools;36.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: DNZ-AI-arm64-unsigned
+          path: unsigned
+      - name: Align, sign and verify with pinned certificate
+        shell: bash
+        env:
+          DNZ_KEYSTORE_B64: ${{ secrets.DNZ_ANDROID_KEYSTORE_B64 }}
+          DNZ_STORE_PASSWORD: ${{ secrets.DNZ_ANDROID_STORE_PASSWORD }}
+          DNZ_KEY_PASSWORD: ${{ secrets.DNZ_ANDROID_KEY_PASSWORD }}
+          DNZ_CERT_SHA256: ${{ vars.DNZ_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DNZ_KEYSTORE_B64"
+          test -n "$DNZ_STORE_PASSWORD"
+          test -n "$DNZ_KEY_PASSWORD"
+          expected=$(printf '%s' "$DNZ_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          keydir=$(mktemp -d "$RUNNER_TEMP/dnz-signing.XXXXXX")
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$DNZ_KEYSTORE_B64" | base64 --decode > "$keydir/release.p12"
+          unset DNZ_KEYSTORE_B64
+          (cd unsigned && sha256sum --check SHA256SUMS)
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=unsigned/DNZ-AI-arm64-unsigned.apk
+          mkdir -p dist-release
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias dnz-ai --ks-pass env:DNZ_STORE_PASSWORD --key-pass env:DNZ_KEY_PASSWORD --out dist-release/DNZ-AI-arm64-release.apk "$keydir/aligned.apk"
+          unset DNZ_STORE_PASSWORD DNZ_KEY_PASSWORD
+          signed=dist-release/DNZ-AI-arm64-release.apk
+          "$tools/apksigner" verify --verbose --print-certs "$signed" > dist-release/signature.txt
+          grep -Fxq 'Number of signers: 1' dist-release/signature.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' dist-release/signature.txt | tr '[:upper:]' '[:lower:]')
+          test "$actual" = "$expected"
+          "$tools/zipalign" -c -P 16 4 "$signed"
+          "$tools/aapt2" dump xmltree "$signed" --file AndroidManifest.xml > dist-release/manifest.txt
+          "$tools/aapt2" dump badging "$signed" > dist-release/badging.txt
+          grep -q "package: name='com.ultron.phone'" dist-release/badging.txt
+          grep -q "arm64-v8a" dist-release/badging.txt
+          ! grep -Eq 'application-debuggable' dist-release/badging.txt
+          ! grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-release/manifest.txt
+          ! grep -Ei 'usesCleartextTraffic.*(0xffffffff|true)' dist-release/manifest.txt
+          (cd dist-release && sha256sum DNZ-AI-arm64-release.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DNZ-AI-arm64-release
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: 7
