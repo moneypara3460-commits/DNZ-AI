@@ -86,3 +86,11 @@ The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`.
 ### Metered network downloads (DNZ AI)
 
 Wi-Fi is the default. The setup screen offers an explicit confirmation for approximately 2.5 GB of metered mobile data, including when the Wi-Fi-only request is waiting. Switching restarts a partial download. Roaming is disabled. Android DownloadManager or carrier limits can still delay the transfer. The pinned model URL and SHA-256 verification are unchanged.
+
+## DNZ Phone Control V1
+
+Turkish whole-sentence commands use existing Android intents and native APIs: open an installed app, flashlight, media volume, battery, timer/alarm requests, dial screen, and web search. Calls require the user's final dial action. No arbitrary screen reading, tapping, messaging, banking or background control. Actual outcomes require device testing. Unsupported or failed Turkish native requests do not fall back to a fabricated AI success.
+
+## Persistent test APK signing
+
+CI can re-sign test APKs with an owner-controlled key when all five repository Actions secrets are provided: DNZ_KEYSTORE_B64, DNZ_KEYSTORE_PASSWORD, DNZ_KEY_ALIAS, DNZ_KEY_PASSWORD, DNZ_CERT_SHA256 (certificate SHA-256). Generate a dedicated key locally, keep a protected offline backup, and enter secrets only through repository Settings > Secrets and variables > Actions. Never commit the keystore or passwords. Without these secrets the workflow explicitly warns and uses a temporary debug signer. Partial configuration or fingerprint mismatch fails the build. This is still a debug test APK, not a production release; signing alone does not guarantee Play Protect acceptance. A different key cannot update an already-installed APK. Do not delete the old application until model/data migration is planned.

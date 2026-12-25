@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 @InvokeArg
 class CommandArgs {
     var action: String = ""
+    var lang: String = "en-US"
     var text: String = ""
     var number: Int = -1
     var hour: Int = -1
@@ -60,7 +61,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         val a = invoke.parseArgs(CommandArgs::class.java)
         val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
             catch (_: SecurityException) { "Your phone didn't allow that." }
-        val answer = { text: String? -> invoke.resolve(JSObject().apply { if (text != null) put("said", text) }) }
+        val answer = { text: String? -> invoke.resolve(JSObject().apply { if (text != null) put("said", if (a.lang == "tr-TR") turkishResult(a, text) else text) }) }
         val sound = when (a.action) { "play", "next", "previous" -> true; "pause" -> false; else -> null }
         if (said == null || sound == null || said == SILENT) return answer(said)
         // A music app may ignore the key, or none may be open: say what really happened.
@@ -131,6 +132,10 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         "battery" -> battery()
         // The dialer opens with the number: you press call.
         "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.text, null))); "Press call when you're ready." }
+        "websearch" -> if (a.text.isBlank()) null else {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(a.text.take(100))}")))
+            "Search page opened."
+        }
         "playthis" -> play(a.text.take(100))
         else -> null
     }
@@ -146,6 +151,38 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
                 .putExtra(AlarmClock.EXTRA_MESSAGE, label.ifEmpty { null }).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
             return clock(hour, minute)
         }
+    }
+
+
+    /** Translate only known actual outcomes; never invent success for a rejected command. */
+    private fun turkishResult(a: CommandArgs, said: String): String = when {
+        said == "Your phone didn't allow that." -> "Telefon bu işleme izin vermedi."
+        said.startsWith("Your clock app doesn't let") -> "Saat uygulaması bu işleme izin vermedi."
+        said == SILENT -> "Şu anda müzik çalmıyor."
+        said.startsWith("Nothing started playing") -> "Müzik başlamadı. Önce müzik uygulamasını aç."
+        said.startsWith("It's still playing") -> "Müzik hâlâ çalıyor. Uygulamasından durdurabilirsin."
+        a.action == "open" && said.startsWith("Opening ") -> "${said.removePrefix("Opening ").removeSuffix(".")} açılıyor."
+        a.action == "settings" -> "Ayarlar açılıyor."
+        a.action == "battery" -> {
+            val b = activity.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            "Pil seviyesi yüzde ${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}${if (b.isCharging) ", şarj oluyor" else ""}."
+        }
+        a.action == "torch" -> when (said) {
+            "Flashlight on." -> "Fener açıldı."
+            "Flashlight off." -> "Fener kapatıldı."
+            else -> "Fener değiştirilemedi."
+        }
+        a.action == "volume" -> if (a.number == 0) "Ses kapatıldı." else "Ses seviyesi yaklaşık yüzde ${a.number}."
+        a.action == "louder" -> "Ses artırıldı."
+        a.action == "quieter" -> "Ses azaltıldı."
+        a.action == "alarm" -> "Saat uygulamasına ${"%02d:%02d".format(a.hour, a.minute)} için alarm isteği gönderildi."
+        a.action == "timer" -> "Saat uygulamasına zamanlayıcı isteği gönderildi."
+        a.action == "call" -> "Arama ekranı açıldı. Aramayı sen başlatabilirsin."
+        a.action == "websearch" -> "Arama sayfası açılıyor."
+        a.action == "pause" -> "Müzik duraklatıldı."
+        a.action == "play" -> "Müzik oynatılıyor."
+        a.action == "next" || a.action == "previous" -> "Şarkı değiştirme komutu gönderildi."
+        else -> said
     }
 
     private fun go(intent: Intent) = activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

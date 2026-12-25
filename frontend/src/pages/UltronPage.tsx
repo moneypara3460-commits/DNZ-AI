@@ -976,12 +976,21 @@ export function UltronPage() {
         return go('idle');
       }
       const command = onPhone() ? parseCommand(text, isSynced()) : null;
-      const did = (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
+      const did = (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command, s.lang)));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });
         go('speaking');
         await playBrowser(did, runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      }
+      if (command && s.lang === 'tr-TR') {
+        const failure = 'Bu komutu telefon şu anda gerçekleştiremedi. İşlem tamamlanmadı.';
+        say({ role: 'ultron', text: failure });
+        go('speaking');
+        await playBrowser(failure, runId);
         if (runId !== runIdRef.current) return;
         abortRef.current = null;
         return resume();

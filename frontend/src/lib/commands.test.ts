@@ -60,3 +60,20 @@ it('hands back what the phone cannot do', async () => {
   expect(await runCommand({ action: 'open', text: 'door' })).toBeNull();
   expect(await runCommand({ action: 'toofar' })).toMatch(/24 hours/);
 });
+
+// DNZ Turkish phone commands, including unsupported multi-step and invalid values.
+it.each([
+  ["YouTube'u aç", { action: 'open', text: 'YouTube' }],
+  ['Galeriyi aç', { action: 'open', text: 'Galeri' }],
+  ['Feneri aç', { action: 'torch', number: 1 }],
+  ['Şarjım ne kadar kaldı?', { action: 'battery' }],
+  ['Sesi yüzde 40 ayarla', { action: 'volume', number: 40 }],
+  ['Saat 07:30 alarm kur', { action: 'alarm', hour: 7, minute: 30, text: '' }],
+  ['10 dakika zamanlayıcı kur', { action: 'timer', number: 600 }],
+  ["Google'da CNC freze ara", { action: 'websearch', text: 'CNC freze' }],
+])('Turkish: %s', (text, want) => expect(said(text)).toEqual(want));
+it.each(['sesi yüzde 400 ayarla', 'saat 25 alarm kur', 'YouTube aç ve mesaj gönder', 'kapıyı aç'])('rejects unsupported Turkish request: %s', text => expect(said(text)).toBeNull());
+it('keeps Turkish local commands off on linked PC unless explicit', () => {
+  expect(said('Feneri aç', true)).toBeNull();
+  expect(said('Feneri aç telefonumda', true)).toEqual({ action: 'torch', number: 1 });
+});
