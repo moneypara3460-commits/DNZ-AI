@@ -2,10 +2,11 @@
 import './lib/polyfills';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router';
+import { BrowserRouter, Route, Routes } from 'react-router';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import App from './App';
 import { UltronPage } from './pages/UltronPage';
+import { DnzLabPage } from './pages/DnzLabPage';
 import { initApiBase } from './lib/api';
 import { onPhone } from './lib/phone';
 import { initAnalytics } from './lib/analytics';
@@ -41,7 +42,12 @@ initApiBase().finally(() => {
       <ErrorBoundary>
         <BrowserRouter>
           {/* The Android app is the Ultron HUD only: no desktop setup, dashboard or updater. */}
-          {onPhone() ? <UltronPage /> : <App />}
+          {onPhone() ? (
+            <Routes>
+              <Route path="/lab" element={<DnzLabPage />} />
+              <Route path="*" element={<UltronPage />} />
+            </Routes>
+          ) : <App />}
         </BrowserRouter>
       </ErrorBoundary>
     </StrictMode>,
