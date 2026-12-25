@@ -115,9 +115,10 @@ jobs:
           fi
           grep -q "package: name='com.ultron.phone'" dist-unsigned/badging.txt
           grep -q "arm64-v8a" dist-unsigned/badging.txt
-          ! grep -Eq 'application-debuggable' dist-unsigned/badging.txt
-          ! grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-unsigned/manifest.txt
-          ! grep -Ei 'usesCleartextTraffic.*(0xffffffff|true)' dist-unsigned/manifest.txt
+          if grep -Eq 'application-debuggable' dist-unsigned/badging.txt || grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-unsigned/manifest.txt || grep -Ei 'usesCleartextTraffic.*(0xffffffff|true)' dist-unsigned/manifest.txt; then
+            echo "Unsafe release manifest or debuggable application"
+            exit 1
+          fi
           cp "$apk" dist-unsigned/DNZ-AI-arm64-unsigned.apk
           (cd dist-unsigned && sha256sum DNZ-AI-arm64-unsigned.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
@@ -185,9 +186,10 @@ jobs:
           "$tools/aapt2" dump badging "$signed" > dist-release/badging.txt
           grep -q "package: name='com.ultron.phone'" dist-release/badging.txt
           grep -q "arm64-v8a" dist-release/badging.txt
-          ! grep -Eq 'application-debuggable' dist-release/badging.txt
-          ! grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-release/manifest.txt
-          ! grep -Ei 'usesCleartextTraffic.*(0xffffffff|true)' dist-release/manifest.txt
+          if grep -Eq 'application-debuggable' dist-release/badging.txt || grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-release/manifest.txt || grep -Ei 'usesCleartextTraffic.*(0xffffffff|true)' dist-release/manifest.txt; then
+            echo "Unsafe release manifest or debuggable application"
+            exit 1
+          fi
           (cd dist-release && sha256sum DNZ-AI-arm64-release.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
