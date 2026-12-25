@@ -42,15 +42,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Pilot: off until you switch it on in Android's Accessibility settings. Only Android can start it. -->
-        <service
-            android:name=".PilotService"
-            android:exported="false"
-            android:label="@string/pilot_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/pilot" />
-        </service>
+        <!-- DNZ AI: no accessibility service is registered. -->
 
         <!-- Gemma on the phone's graphics chip, where there is one. -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />

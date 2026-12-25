@@ -1,0 +1,120 @@
+name: DNZ AI Android CI
+
+on:
+  push:
+    branches: [security/android-safe-baseline, main, test/dnz-android-lab-v06]
+    paths:
+      - 'android/**'
+      - 'frontend/**'
+      - '.github/workflows/dnz-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dnz-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Android source safety checks
+        run: python3 -m unittest discover -s android/tests -v
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend checks
+        working-directory: frontend
+        run: |
+          npm install --global npm@11.19.0
+          npm ci
+          node --test scripts/check-audit.node-test.mjs
+          status=0
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || status=$?
+          cat "$RUNNER_TEMP/npm-audit.json"
+          test "$status" -le 1
+          node scripts/check-audit.mjs "$RUNNER_TEMP/npm-audit.json"
+          npm test
+          npm run build:tauri
+
+  android:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android toolchain
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager --install --channel=0 "platforms;android-36" "ndk;27.2.12479018" "build-tools;36.0.0"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -f "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+          java -version
+          rustc --version
+          node --version
+          sdkmanager --list_installed
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm install --global npm@11.19.0
+          npm ci
+          npm run build:tauri
+      - name: Build ARM64 test APK
+        working-directory: android
+        run: ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64
+      - name: Verify APK signature, architecture and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-test
+          mapfile -t apks < <(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > dist-test/signature.txt
+          "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > dist-test/manifest.txt
+          "$tools/aapt2" dump badging "$apk" > dist-test/badging.txt
+          if grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-test/manifest.txt; then
+            echo "Unexpected accessibility service in packaged APK"
+            exit 1
+          fi
+          grep -q "arm64-v8a" dist-test/badging.txt
+          cp "$apk" dist-test/DNZ-AI-arm64-test.apk
+          (cd dist-test && sha256sum DNZ-AI-arm64-test.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DNZ-AI-arm64-test
+          path: dist-test/
+          if-no-files-found: error
+          retention-days: 7

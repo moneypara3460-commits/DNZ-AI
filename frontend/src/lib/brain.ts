@@ -271,7 +271,7 @@ export async function tryKey(link: PhoneLink, p: Provider, key: string): Promise
 }
 
 // ---------------------------------------------------------------------- gemma
-export type GemmaState = { state: 'none' | 'loading' | 'waiting' | 'checking' | 'ready' | 'failed'; done: number; lowMemory: boolean };
+export type GemmaState = { state: 'none' | 'loading' | 'waiting' | 'checking' | 'ready' | 'failed'; done: number; lowMemory: boolean; allowMetered?: boolean };
 export const gemmaState = (): Promise<GemmaState> =>
   invoke<GemmaState>('plugin:ultronbrain|gemmastatus').catch(() => ({ state: 'none', done: 0, lowMemory: false }) as GemmaState);
 /** Load Gemma before you ask, when it is the one that will answer. */
@@ -280,7 +280,7 @@ export async function warmGemma(link: PhoneLink): Promise<void> {
   if (g.state !== 'ready' || g.lowMemory) return;
   if (link.gemmaFirst || !navigator.onLine || !cloudNames(link).length) await invoke('plugin:ultronbrain|gemmawarm').catch(() => undefined);
 }
-export const gemmaGet = (): Promise<void> => invoke('plugin:ultronbrain|gemmaget');
+export const gemmaGet = (allowMetered = false): Promise<void> => invoke('plugin:ultronbrain|gemmaget', { allowMetered });
 export const gemmaDelete = (): Promise<void> => invoke('plugin:ultronbrain|gemmadelete');
 export const openKeyPage = (page: Provider | 'star'): Promise<void> => invoke('plugin:ultronbrain|open', { page });
 export const pasteKey = async (): Promise<string> => (await invoke<{ text?: string }>('plugin:ultronbrain|paste')).text ?? '';
