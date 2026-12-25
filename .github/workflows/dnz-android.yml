@@ -93,7 +93,7 @@ jobs:
       - name: Build ARM64 test APK
         working-directory: android
         run: ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64
-      - name: Optional persistent test signing
+      - name: Required persistent test signing
         shell: bash
         env:
           DNZ_KEYSTORE_B64: ${{ secrets.DNZ_KEYSTORE_B64 }}
@@ -103,10 +103,6 @@ jobs:
           DNZ_CERT_SHA256: ${{ secrets.DNZ_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          if [[ -z "$DNZ_KEYSTORE_B64" && -z "$DNZ_KEYSTORE_PASSWORD" && -z "$DNZ_KEY_ALIAS" && -z "$DNZ_KEY_PASSWORD" && -z "$DNZ_CERT_SHA256" ]]; then
-            echo "::warning::Persistent key not configured; APK uses an ephemeral debug key and cannot be relied on for updates."
-            exit 0
-          fi
           : "${DNZ_KEYSTORE_B64:?Missing keystore}" "${DNZ_KEYSTORE_PASSWORD:?Missing password}" "${DNZ_KEY_ALIAS:?Missing alias}" "${DNZ_KEY_PASSWORD:?Missing key password}" "${DNZ_CERT_SHA256:?Missing certificate fingerprint}"
           umask 077
           keystore="$(mktemp "$RUNNER_TEMP/dnz-signing.XXXXXX")"
@@ -120,6 +116,7 @@ jobs:
           fingerprint="$("$tools/apksigner" verify --print-certs "$signed" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           test "$fingerprint" = "$(printf '%s' "$DNZ_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           mv "$signed" "${apks[0]}"
+          echo "Persistent DNZ test signature verified."
       - name: Verify APK signature, architecture and manifest
         shell: bash
         run: |
