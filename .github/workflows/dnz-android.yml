@@ -2,7 +2,7 @@ name: DNZ AI Android CI
 
 on:
   push:
-    branches: [security/android-safe-baseline, main]
+    branches: [security/android-safe-baseline, main, test/dnz-android-lab-v06]
     paths:
       - 'android/**'
       - 'frontend/**'

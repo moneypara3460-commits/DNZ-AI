@@ -1,4 +1,5 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
+import { useNavigate } from 'react-router';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUp, Camera, MessageSquareText, Mic, Orbit, PersonStanding, Settings2, Square, X } from 'lucide-react';
@@ -58,6 +59,7 @@ export function PhoneHud(p: {
   onAsk: (s: string) => void;
 }) {
   const { phase, log } = p;
+  const navigate = useNavigate();
   const chatRef = useRef<HTMLDivElement>(null);
   const [talked, setTalked] = useState(false); // since opening: old history isn't a headline
   useEffect(() => {
@@ -101,6 +103,9 @@ export function PhoneHud(p: {
         </button>
         <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
           <MessageSquareText size={22} />
+        </button>
+        <button className="ph-ico" disabled={phase !== 'idle' || p.pilot || p.vision} onClick={() => navigate('/lab')} aria-label="DNZ AI LAB" title="DNZ AI LAB">
+          <span style={{ fontSize: 11, fontWeight: 700 }}>LAB</span>
         </button>
         <button className="ph-ico" onClick={p.onSettings} aria-label="Settings">
           <Settings2 size={22} />
