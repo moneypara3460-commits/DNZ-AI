@@ -19,13 +19,32 @@ class SafeBaseline(unittest.TestCase):
         self.assertNotIn("platforms;android-37", workflow)
         self.assertIn("Verify APK signature, architecture and manifest", workflow)
 
-    def test_no_accessibility_service(self):
+    def test_only_scoped_screen_lab_service(self):
         manifest = ET.parse(MAIN / "AndroidManifest.xml")
-        for service in manifest.findall(".//service"):
-            self.assertNotEqual(service.get(NS + "permission"), "android.permission.BIND_ACCESSIBILITY_SERVICE")
-            self.assertFalse((service.get(NS + "name") or "").endswith("PilotService"))
-            for action in service.findall(".//action"):
-                self.assertNotEqual(action.get(NS + "name"), "android.accessibilityservice.AccessibilityService")
+        services = manifest.findall(".//service")
+        accessible = [s for s in services if s.get(NS + "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE"]
+        self.assertEqual(len(accessible), 1)
+        self.assertEqual(accessible[0].get(NS + "name"), "com.ultron.phone.DnzScreenLabService")
+        config = ET.parse(MAIN / "res/xml/screen_lab.xml").getroot()
+        self.assertEqual(config.get(NS + "packageNames"), "com.miui.calculator,com.google.android.calculator,com.android.calculator2,com.instagram.android,com.google.android.youtube,com.ultron.phone.screenlab")
+        self.assertEqual(config.get(NS + "canPerformGestures"), "false")
+        source = (MAIN / "java/com/ultron/phone/DnzScreenLabService.kt").read_text()
+        for token in ("dispatchGesture", "ACTION_SET_TEXT", "performGlobalAction", "HttpURLConnection", "takeScreenshot", "TYPE_APPLICATION_OVERLAY"):
+            self.assertNotIn(token, source)
+        for token in ("ACTION_CLICK", "30_000", "TYPE_ACCESSIBILITY_OVERLAY", "isKeyguardLocked", "if (arrived)", "if (!approved)", "DURDUR / KAPAT"):
+            self.assertIn(token, source)
+        self.assertIn('applicationId = "com.ultron.phone.screenlab"', (MAIN.parents[1] / "build.gradle.kts").read_text())
+        self.assertNotIn("PilotService", (MAIN / "AndroidManifest.xml").read_text())
+
+    def test_guided_screen_restrictions(self):
+        guide = (MAIN / "java/com/ultron/phone/DnzGuidedScreen.kt").read_text()
+        brain = (MAIN / "java/com/ultron/phone/BrainPlugin.kt").read_text()
+        for token in ("dispatchGesture", "performGlobalAction", "HttpURLConnection", "takeScreenshot", "ACTION_PASTE", "ACTION_IME_ENTER"):
+            self.assertNotIn(token, guide)
+        for token in ("ACTION_SET_TEXT", "ACTION_SCROLL_FORWARD", "ACTION_CLICK", "isPassword", "isKeyguardLocked", "generation != version", "DURDUR / KAPAT", "fresh == null"):
+            self.assertIn(token, guide)
+        self.assertIn("chooseScreenAction", brain)
+        self.assertIn("android:exported=\"false\" android:label=\"DNZ Ekran Testi\"", (MAIN / "AndroidManifest.xml").read_text())
 
     def test_pilot_bridge_has_no_execution(self):
         source = (MAIN / "java/com/ultron/phone/PilotPlugin.kt").read_text()

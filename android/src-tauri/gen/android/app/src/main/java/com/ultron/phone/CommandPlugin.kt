@@ -60,6 +60,20 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
+        if (a.action in setOf("screenlabsettings", "screenlab", "screenguided", "screenguidedai", "screenstop")) {
+            activity.runOnUiThread {
+                val result = if (!activity.hasWindowFocus()) "DNZ AI ön planda olmalı." else if (a.action == "screenlabsettings") {
+                    try {
+                        go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        "Android erişilebilirlik ayarları açılıyor. Yalnızca Ekran LAB için ve Android izin veriyorsa kendin etkinleştir."
+                    } catch (_: Exception) { "Android ayarları açılamadı." }
+                } else if (a.action == "screenstop") { DnzScreenLabService.cancel(); "Ekran oturumu durduruldu." }
+                else if (a.action == "screenguided" || a.action == "screenguidedai") DnzScreenLabService.guide(activity, a.text, a.action == "screenguidedai")
+                else startScreenLab(a.text)
+                invoke.resolve(JSObject().apply { put("said", result) })
+            }
+            return
+        }
         val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
             catch (_: SecurityException) { "Your phone didn't allow that." }
         val answer = { text: String? -> invoke.resolve(JSObject().apply {
@@ -102,6 +116,20 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
                 c?.disconnect()
             }
         }
+    }
+
+    private fun startScreenLab(sequence: String): String {
+        if (!DnzScreenLabService.validKeys(sequence)) return "Yalnızca 1-16 hesap makinesi tuşu desteklenir."
+        if (!DnzScreenLabService.connected()) return "Ekran LAB erişilebilirlik izni kapalı. Ekran kontrolü ayarları yaz. Android engelliyorsa izinleri aşmaya çalışma."
+        val pm = activity.packageManager
+        val launch = DnzScreenLabService.PACKAGES.firstNotNullOfOrNull { pkg ->
+            pm.getLaunchIntentForPackage(pkg)?.let { pkg to it }
+        } ?: return "Desteklenen hesap makinesi bulunamadı."
+        if (!DnzScreenLabService.arm(launch.first, sequence)) return "Ekran oturumu başlatılamadı."
+        return try {
+            go(launch.second)
+            "Hesap makinesi açılıyor. Canlı tuşları kontrol et ve ekrandaki onay düğmesine bas. Henüz tıklama yapılmadı."
+        } catch (_: Exception) { DnzScreenLabService.cancel(); "Hesap makinesi açılamadı." }
     }
 
     /** What Ultron says, or null when this phone can't: the sentence then goes to the AI. */

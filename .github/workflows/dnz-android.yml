@@ -1,8 +1,8 @@
-name: DNZ AI Android CI
+name: DNZ AI Screen LAB CI
 
 on:
   push:
-    branches: [security/android-safe-baseline, main]
+    branches: [lab/dnz-live-screen-control]
     paths:
       - 'android/**'
       - 'frontend/**'
@@ -95,6 +95,16 @@ jobs:
         run: |
           # Every build gets a higher versionCode, so Android always treats it as an update.
           ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64 --config "{\"bundle\":{\"android\":{\"versionCode\":$((1000100 + GITHUB_RUN_NUMBER))}}}"
+      - name: Verify isolation before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -nE 'namespace|applicationId' android/src-tauri/gen/android/app/build.gradle.kts
+          mapfile -t apks < <(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "${apks[0]}" > "$RUNNER_TEMP/screenlab-badging.txt"
+          grep '^package:' "$RUNNER_TEMP/screenlab-badging.txt"
+          grep -q "^package: name='com.ultron.phone.screenlab'" "$RUNNER_TEMP/screenlab-badging.txt" || { echo "::error::Refusing to sign non-isolated Screen LAB APK"; exit 1; }
       - name: Required persistent test signing
         shell: bash
         env:
@@ -131,16 +141,18 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" > dist-test/signature.txt
           "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > dist-test/manifest.txt
           "$tools/aapt2" dump badging "$apk" > dist-test/badging.txt
-          if grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-test/manifest.txt; then
-            echo "Unexpected accessibility service in packaged APK"
-            exit 1
-          fi
-          grep -q "arm64-v8a" dist-test/badging.txt
-          cp "$apk" dist-test/DNZ-AI-arm64-test.apk
-          (cd dist-test && sha256sum DNZ-AI-arm64-test.apk > SHA256SUMS)
+          echo "Packaged manifest and badging (diagnostic):"
+          cat dist-test/manifest.txt dist-test/badging.txt
+          grep -q 'com.ultron.phone.DnzScreenLabService' dist-test/manifest.txt || { echo "::error::Missing expected fully qualified screen service"; exit 1; }
+          grep -q 'BIND_ACCESSIBILITY_SERVICE' dist-test/manifest.txt || { echo "::error::Missing accessibility binding permission"; exit 1; }
+          if grep -q 'PilotService' dist-test/manifest.txt; then echo "::error::Unexpected old Pilot service"; exit 1; fi
+          grep -q "package: name='com.ultron.phone.screenlab'" dist-test/badging.txt || { echo "::error::APK application ID is not isolated"; exit 1; }
+          grep -q "arm64-v8a" dist-test/badging.txt || { echo "::error::Missing ARM64 ABI"; exit 1; }
+          cp "$apk" dist-test/DNZ-AI-screenlab-arm64-test.apk
+          (cd dist-test && sha256sum DNZ-AI-screenlab-arm64-test.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: DNZ-AI-arm64-test
+          name: DNZ-AI-screenlab-arm64-test
           path: dist-test/
           if-no-files-found: error
           retention-days: 7

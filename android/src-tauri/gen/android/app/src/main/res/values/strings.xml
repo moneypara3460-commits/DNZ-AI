@@ -1,6 +1,8 @@
 <resources>
-    <string name="app_name">"DNZ AI"</string>
-    <string name="main_activity_title">"DNZ AI"</string>
+    <string name="app_name">"DNZ AI Ekran LAB"</string>
+    <string name="main_activity_title">"DNZ AI Ekran LAB"</string>
     <string name="pilot_name">Ultron Pilot</string>
     <string name="pilot_about">Lets Ultron read the screen, tap and type for you, only while it does something you asked for in Ultron. The words on the screen then go to the AI you chose. It asks before sending, buying or deleting, never types passwords, and stays out of banking apps. Stop it with the STOP button.</string>
+    <string name="screen_lab_name">DNZ AI Ekran LAB</string>
+    <string name="screen_lab_about">Yalnızca başlattığınız kısa oturumda hesap makinesi, Instagram, YouTube ve yerel test ekranındaki izinli öğeleri okur. Onayınızla belirli tuşlara basar, arama alanına yazar veya liste kaydırır. Durdur düğmesiyle iptal edilir. Arka plan izleme ve ekran verisini buluta aktarma yoktur.</string>
 </resources>

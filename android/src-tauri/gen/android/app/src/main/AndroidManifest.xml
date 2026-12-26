@@ -43,7 +43,15 @@
             </intent-filter>
         </activity>
 
-        <!-- DNZ AI: no accessibility service is registered. -->
+        <activity android:name="com.ultron.phone.DnzScreenPracticeActivity" android:exported="false" android:label="DNZ Ekran Testi" />
+        <!-- Experimental scoped screen service; baseline branch does not register this. -->
+        <service android:name="com.ultron.phone.DnzScreenLabService"
+            android:label="@string/screen_lab_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_lab" />
+        </service>
 
         <!-- Gemma on the phone's graphics chip, where there is one. -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
