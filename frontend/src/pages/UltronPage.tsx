@@ -18,7 +18,8 @@ import { LinkQr, PhoneLinkSettings, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
-import { executeTaskPlan, parseTaskPlan, parseCommand, runCommand } from '../lib/commands';
+import { executeTaskPlan, parseTaskPlan, parseCommand, runCommand, type TaskPlan } from '../lib/commands';
+import { describeModelPlan, isPlanApproval, isPlanCancel, modelPlanRequest, proposeLocalPlan } from '../lib/task-planner';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -556,6 +557,7 @@ export function UltronPage() {
   const vadRef = useRef({ floor: 0.01, aboveSince: 0, belowSince: 0, speech: false, speechStart: 0, recStart: 0 });
 
   const abortRef = useRef<AbortController | null>(null);
+  const pendingModelPlan = useRef<{ plan: TaskPlan; expires: number } | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const historyRef = useRef<Array<{ role: string; content: string }>>([]);
   const replyRef = useRef(''); // the reply so far, kept if a new question cuts it off
@@ -934,6 +936,7 @@ export function UltronPage() {
   );
 
   const interrupt = useCallback(() => {
+    pendingModelPlan.current = null;
     runIdRef.current++;
     orbRef.current.tools = 0;
     orbRef.current.effort = 'easy';
@@ -962,6 +965,36 @@ export function UltronPage() {
       go('thinking');
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
+
+      // A local model may propose a plan, but only an exact typed approval on the next turn executes it.
+      const pending = pendingModelPlan.current;
+      pendingModelPlan.current = null;
+      const request = onPhone() && !isSynced() && s.lang === 'tr-TR' ? modelPlanRequest(text) : null;
+      if (onPhone() && (request !== null || isPlanApproval(text) || isPlanCancel(text))) {
+        let result: string;
+        if (isPlanCancel(text)) result = 'Plan iptal edildi. Hiçbir yeni işlem yapılmadı.';
+        else if (isPlanApproval(text)) {
+          if (spoken || !pending || pending.expires < Date.now() || isSynced() || s.lang !== 'tr-TR')
+            result = 'Geçerli plan yok veya yazılı onay gerekli. Hiçbir işlem yapılmadı.';
+          else result = await executeTaskPlan(pending.plan, abort.signal);
+        } else {
+          setLocal(true);
+          const proposed = await proposeLocalPlan(request!, abort.signal).catch(() => null);
+          if (runId !== runIdRef.current || abort.signal.aborted) return;
+          if (proposed) {
+            pendingModelPlan.current = { plan: proposed, expires: Date.now() + 90000 };
+            result = 'Önerilen görev planı (henüz uygulanmadı):\n' + describeModelPlan(proposed) +
+              '\nOnaylamak için 90 saniye içinde planı onayla yaz. İptal etmek için planı iptal et yaz.';
+          } else result = 'Gemma güvenli bir görev planı oluşturamadı. Hiçbir işlem yapılmadı. Açık komutları tek tek deneyebilirsin.';
+        }
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        say({ role: 'ultron', text: result });
+        // Do not speak model plans or listen automatically: confirmation must be typed by the user.
+        abortRef.current = null;
+        phoneEarsRef.current = false;
+        stopNative();
+        return go('idle');
+      }
 
       const view = onPhone() ? cameraCommand(text, camRef.current) : null;
       if (view) {
@@ -1415,7 +1448,9 @@ export function UltronPage() {
   }, [interrupt, resume, startMic, stopMic]);
 
   const ask = (t: string) => {
+    const approved = isPlanApproval(t) ? pendingModelPlan.current : null;
     interrupt();
+    if (approved) pendingModelPlan.current = approved;
     void stopRecorder();
     void respond(t);
   };

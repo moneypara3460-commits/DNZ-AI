@@ -98,3 +98,7 @@ CI requires an owner-controlled key through all five repository Actions secrets:
 ## DNZ Task Engine (first bounded implementation)
 
 Explicit Turkish multi-command requests are validated in full before execution, limited to six native commands, executed in the stated order and stopped on a failed native result or cancellation. Only one Android activity handoff is allowed and it must be last. Example: "Feneri kapat, sesi yüzde 50 yap ve Instagram'ı aç." App matching uses the installed launcher list with normalized Turkish labels and conservative suffix handling, including calculator aliases. No arbitrary cross-app actions, model-generated execution, accessibility service, or new dangerous permissions. Android handoff means request accepted, not guaranteed downstream completion. Real device verification is pending.
+
+## Local Gemma task proposal (experimental, opt-in)
+
+In standalone Turkish Android mode, type "Görev planla: Biraz ışık lazım ve sesi yarıya indir". Gemma runs only locally and proposes a strict JSON list of at most six supported native commands. Nothing executes until the user reviews the displayed plan and types "planı onayla" within 90 seconds. A new request, cancel or interruption discards the pending plan. No arbitrary intents, calls, messages, accessibility, screen taps, credentials, network lookup or cloud fallback in the planner. The model may fail to produce valid JSON; use direct commands then. Device tests are required.
