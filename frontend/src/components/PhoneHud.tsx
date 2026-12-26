@@ -54,6 +54,8 @@ export function PhoneHud(p: {
   onVision: () => void;
   onSettings: () => void;
   onCore: () => void;
+  handsFree: boolean;
+  onHandsFree: () => void;
   onDraft: (s: string) => void;
   onAsk: (s: string) => void;
   onScreen: (question: string) => void;
@@ -110,6 +112,7 @@ export function PhoneHud(p: {
         </button>
       </header>
 
+      <button type="button" className="ph-ico" aria-pressed={p.handsFree} onClick={p.onHandsFree} title="Yalnızca uygulama ön plandayken sesli dinleme" aria-label={p.handsFree ? 'Eller serbest dinlemeyi kapat' : 'Eller serbest dinlemeyi aç'}><Mic size={18}/>{p.handsFree ? ' Açık' : ' Sesli mod'}</button>
       <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
         <svg viewBox="0 0 400 400" aria-hidden>
           <circle cx="200" cy="200" r="190" strokeWidth="6" strokeDasharray="1 8.95" />

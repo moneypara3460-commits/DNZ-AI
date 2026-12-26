@@ -22,6 +22,7 @@ import { executeTaskPlan, parseTaskPlan, parseCommand, runCommand, type TaskPlan
 import { describeModelPlan, isPlanApproval, isPlanCancel, modelPlanRequest, proposeLocalPlan } from '../lib/task-planner';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
+import { runAgent, stripDnz } from '../lib/dnz-agent';
 import { analyzeSelectedScreen } from '../lib/screen-analysis';
 import { answerFromMemory, localMemoryCommand, memoryQuestion } from '../lib/local-memory';
 import { PhoneVision } from '../components/PhoneVision';
@@ -865,7 +866,7 @@ export function UltronPage() {
   const resume = useCallback(() => {
     if (onPhone()) {
       // Android: the phone's recognizer, one sentence at a time, while the mic is on.
-      if (!phoneEarsRef.current) return go('idle');
+      if (!phoneEarsRef.current || document.visibilityState !== 'visible') { phoneEarsRef.current = false; stopNative(); return go('idle'); }
       go('listening');
       void listenOnce(settingsRef.current.lang).then(
         (said) => {
@@ -1021,6 +1022,18 @@ export function UltronPage() {
         if (!flyingRef.current) tapPilot();
         abortRef.current = null;
         return go('idle');
+      }
+      if (onPhone() && s.lang === 'tr-TR' && !isSynced()) {
+        const agentResult = await runAgent(text, abort.signal);
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        if (agentResult !== null) {
+          say({ role: 'ultron', text: agentResult });
+          go('speaking');
+          await playBrowser(agentResult, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
       }
       const plan = onPhone() && s.lang === 'tr-TR' ? parseTaskPlan(text, isSynced()) : null;
       const command = onPhone() && !plan ? parseCommand(text, isSynced()) : null;
@@ -1335,7 +1348,7 @@ export function UltronPage() {
         interrupt();
       }
       // "stop" / "wait" just silences Ultron (already done above); no reply.
-      if (STOP_WORDS.test(said)) return resume();
+      if (STOP_WORDS.test(said) || /^(?:dnz[, ]+|deniz[, ]+)?(?:dur|dinlemeyi kapat|sus|iptal)[.!?]*$/iu.test(said)) { if (onPhone()) { phoneEarsRef.current = false; stopNative(); return go('idle'); } return resume(); }
       const ignore = (why: string) => {
         if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
         resume();
@@ -1344,7 +1357,7 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        const WAKE = /\b(dnz(?:\s*ai)?|deniz|ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
@@ -1352,7 +1365,7 @@ export function UltronPage() {
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
-      await respond(said, true);
+      await respond(onPhone() ? stripDnz(said) || 'Buradayım' : said, true);
     },
     [interrupt, orbBeat, respond, resume],
   );
@@ -1549,6 +1562,13 @@ export function UltronPage() {
   const autoListenAttemptedRef = useRef(false);
   const toggleHandsFree = (next: boolean) => {
     update({ autoListen: next });
+    if (onPhone()) {
+      update({ autoListen: next, wakeWord: next });
+      phoneEarsRef.current = next;
+      if (!next) stopNative();
+      resume();
+      return;
+    }
     if (!next) {
       autoListenAttemptedRef.current = false;
       if (streamRef.current || phoneEarsRef.current) stopMic();
@@ -1568,6 +1588,7 @@ export function UltronPage() {
     }
   };
   useEffect(() => {
+    if (onPhone()) return; // Android foreground listening starts only from the visible toggle.
     if (!settings.autoListen) {
       autoListenAttemptedRef.current = false;
       return;
@@ -1585,6 +1606,12 @@ export function UltronPage() {
       void startMic();
     }
   }, [settings.autoListen, tour, startMic]);
+  useEffect(() => {
+    if (!onPhone()) return;
+    const hide = () => { if (document.visibilityState !== 'visible') { phoneEarsRef.current = false; stopNative(); if (phaseRef.current === 'listening') go('idle'); } };
+    document.addEventListener('visibilitychange', hide);
+    return () => { document.removeEventListener('visibilitychange', hide); stopNative(); };
+  }, [go]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -1810,6 +1837,8 @@ export function UltronPage() {
           onVision={() => setVision((v) => !v)}
           onSettings={() => setShowSettings(true)}
           onCore={onCore}
+          handsFree={settings.autoListen && listening}
+          onHandsFree={() => toggleHandsFree(!(settings.autoListen && listening))}
           onDraft={setDraft}
           onAsk={ask}
           onScreen={askScreen}

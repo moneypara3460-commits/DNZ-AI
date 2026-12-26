@@ -62,6 +62,10 @@ export type Want = { kind: 'weather' | 'news' | 'web'; query: string };
 /** What has to be looked up for this question, or null when the AI can answer from what it knows. */
 export function wants(said: string): Want | null {
   const text = said.trim().replace(/^(?:(?:hey|ok|okay)\s+)?(?:ultron[\s,.!]+)?(?:(?:please|can you|could you)\s+)*/i, '').replace(/[\s.!?]+$/, '');
+  const tr = text.match(/^(?:dnz[, ]+|deniz[, ]+)?(?:internette|internet üzerinden|google(?:'da|’da|da)?)\s+(.{2,150}?)\s+(?:araştır|ara|bul)$/iu);
+  if (tr && !/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(tr[1])) return {kind:'web',query:tr[1].trim()};
+  const tr2 = text.match(/^(.{2,140}?)\s+(?:hakkında araştırma yap|hakkında araştır|internetten araştır|araştır)$/iu);
+  if (tr2 && !/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(tr2[1])) return {kind:'web',query:tr2[1].trim()};
   if (/\b(?:weather|forecast|temperature outside)\b|\b(?:will it|is it going to|is it) rain(?:ing)?\b|मौसम/iu.test(text)) {
     const place = text.match(/\b(?:in|for|at) (?!(?:the )?(?:morning|evening|afternoon|weekend|next|today|tomorrow|tonight)\b)([\p{L}\p{M} .'-]{2,50}?)(?= (?:today|tomorrow|tonight|now|right now|this|next|on)\b|$)/iu);
     return { kind: 'weather', query: place ? place[1].trim() : '' };

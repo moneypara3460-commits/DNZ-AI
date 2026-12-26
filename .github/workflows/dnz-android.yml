@@ -1,8 +1,8 @@
-name: DNZ AI Android CI
+name: DNZ AI Agent LAB CI
 
 on:
   push:
-    branches: [security/android-safe-baseline, main]
+    branches: [feat/dnz-autonomous-agent-v1]
     paths:
       - 'android/**'
       - 'frontend/**'
@@ -95,6 +95,14 @@ jobs:
         run: |
           # Every build gets a higher versionCode, so Android always treats it as an update.
           ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64 --config "{\"bundle\":{\"android\":{\"versionCode\":$((1000100 + GITHUB_RUN_NUMBER))}}}"
+      - name: Verify agent lab isolation before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "${apks[0]}" > "$RUNNER_TEMP/agent-badging.txt"
+          grep -Fq "package: name='com.ultron.phone.agentlab'" "$RUNNER_TEMP/agent-badging.txt"
       - name: Required persistent test signing
         shell: bash
         env:
@@ -135,12 +143,13 @@ jobs:
             echo "Unexpected accessibility service in packaged APK"
             exit 1
           fi
+          grep -Fq "package: name='com.ultron.phone.agentlab'" dist-test/badging.txt
           grep -q "arm64-v8a" dist-test/badging.txt
-          cp "$apk" dist-test/DNZ-AI-arm64-test.apk
-          (cd dist-test && sha256sum DNZ-AI-arm64-test.apk > SHA256SUMS)
+          cp "$apk" dist-test/DNZ-AI-agentlab-arm64-test.apk
+          (cd dist-test && sha256sum DNZ-AI-agentlab-arm64-test.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: DNZ-AI-arm64-test
+          name: DNZ-AI-agentlab-arm64-test
           path: dist-test/
           if-no-files-found: error
           retention-days: 7
