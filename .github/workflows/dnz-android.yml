@@ -2,7 +2,7 @@ name: DNZ AI Agent LAB CI
 
 on:
   push:
-    branches: [feat/dnz-autonomous-agent-v1]
+    branches: [feat/dnz-autonomous-agent-v1, feat/dnz-engineer-v1]
     paths:
       - 'android/**'
       - 'frontend/**'

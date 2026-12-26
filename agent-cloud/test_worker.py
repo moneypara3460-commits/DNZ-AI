@@ -19,6 +19,12 @@ class WorkerTests(unittest.TestCase):
     def test_validation(self):
         for r in [self.request("shell"),self.request(prompt="password"),{**self.request(),"url":"http://localhost"}]:
             with self.assertRaises(ValueError):worker.submit(r)
+    def test_history_and_branch_validation(self):
+        j=worker.submit(self.request())
+        self.assertEqual(worker.history(),[{"id":j["id"],"kind":"research","status":"queued"}])
+        with self.assertRaises(ValueError):worker.submit(self.request("github_build","main"))
+        worker.submit(self.request("github_build","dnz/generated-0123456789abcdef"))
+        self.assertEqual(len(worker.history()),2)
     def test_readonly_research(self):
         seen=[]
         def fetch(u):

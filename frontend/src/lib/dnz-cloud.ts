@@ -19,10 +19,12 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build';prompt:string}|null{
  const t=text.trim();
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
  if(/^github (?:depo durumu|bağlantı durumu)$/iu.test(t))return {kind:'github_status',prompt:'status'};
+ const build=t.match(/^github derleme durumu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
+ if(build)return {kind:'github_build',prompt:build[1].toLowerCase()};
  const git=t.match(/^github(?:'da|’da|da)\s+(?:yeni dal oluştur|godot projesi oluştur)\s*:\s*(.{2,400})$/iu);
  if(git)return {kind:'github_branch',prompt:git[1].trim()};
  const godot=t.match(/^(?:bulutta\s+)?(?:godot|3d)\s+oyun\s+(?:yap|oluştur|geliştir)\s*:\s*(.{2,400})$/iu);
@@ -34,10 +36,24 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
 export async function runCloud(text:string,signal:AbortSignal,automaticGame=false):Promise<string|null>{
  const request=automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:cloudRequest(text);
  const save=/^bulut projesini kaydet$/iu.test(text.trim());
- if(!request&&!save&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
+ const history=/^bulut görev geçmişi$/iu.test(text.trim());
+ const resume=text.trim().match(/^bulut görevini aç\s*:\s*([a-f0-9]{32})$/iu);
+ if(!request&&!save&&!history&&!resume&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
  const c=connection;
  if(!c)return 'Bulut sunucusu bağlı değil. Bulut düğmesinden kendi HTTPS sunucunu bağla.';
  try{
+  if(history){
+   const h=await call(c,'/v1/dnz/jobs',signal) as {jobs:Job[]};
+   if(!Array.isArray(h.jobs))return 'Görev geçmişi doğrulanamadı.';
+   const jobs=h.jobs.slice(0,10).filter(j=>/^[a-f0-9]{32}$/.test(j.id));
+   if(!jobs.length)return 'Sunucuda kayıtlı görev yok.';
+   return jobs.map(j=>j.kind+' | '+report(j)+' | '+j.id).join('\n')+'\nAçmak için: Bulut görevini aç: görev kimliği';
+  }
+  if(resume){
+   const id=resume[1].toLowerCase();const row=await call(c,'/v1/dnz/jobs/'+id,signal) as Job;
+   if(row.id!==id)return 'Görev kimliği uyuşmadı.';
+   lastJob=id;return report(row);
+  }
   if(!request){
    if(!lastJob)return 'Bu oturumda bulut görevi yok.';
    const cancel=/iptal/iu.test(text);

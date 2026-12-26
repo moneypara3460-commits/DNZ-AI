@@ -26,3 +26,19 @@ it('routes browser and game requests explicitly and verifies game digest',async(
  expect(await verifyGameArtifact(JSON.stringify(a))).toEqual({content,title:'Game'});
  expect(await verifyGameArtifact(JSON.stringify({...a,content:content+'changed'}))).toBeNull();
 });
+
+it('accepts only scoped build lookup',()=>{
+ expect(cloudRequest('GitHub derleme durumu: dnz/generated-0123456789abcdef')).toEqual({kind:'github_build',prompt:'dnz/generated-0123456789abcdef'});
+ expect(cloudRequest('GitHub derleme durumu: main')).toBeNull();
+});
+it('restores job history without persisting credentials',async()=>{
+ const signal=new AbortController().signal;
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({service:'dnz-agent-v3'})}));
+ expect(await connectCloud('https://agent.example.com','x'.repeat(32),signal)).toBe(true);
+ const id='a'.repeat(32);
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({jobs:[{id,kind:'godot',status:'completed'}]})}));
+ expect(await runCloud('Bulut görev geçmişi',signal)).toContain(id);
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({id,kind:'godot',status:'completed',result:'{}'})}));
+ expect(await runCloud('Bulut görevini aç: '+id,signal)).not.toContain('uyuşmadı');
+ disconnectCloud();vi.unstubAllGlobals();
+});

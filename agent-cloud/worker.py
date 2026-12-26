@@ -3,7 +3,7 @@ import os, json, sqlite3, secrets, re, threading, time, html
 from browser_reader import allowed_url, read_public_page
 from game_pipeline import make_game
 from godot_builder import generate as generate_godot
-from github_tool import status as github_status, make_branch as github_branch
+from github_tool import status as github_status, make_branch as github_branch, build_status
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode, quote
@@ -12,7 +12,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -47,6 +47,7 @@ def model_answer(prompt, system):
     return result[:18000]
 def execute(kind,prompt):
     if kind=="godot":return json.dumps({"format":"godot-project","files":generate_godot(prompt),"verification":"source generated; runtime not verified for this request"},ensure_ascii=False)
+    if kind=="github_build":return json.dumps(build_status(prompt),ensure_ascii=False)
     if kind=="github_status":return json.dumps(github_status(),ensure_ascii=False)
     if kind=="github_branch":return json.dumps(github_branch(prompt),ensure_ascii=False)
     if kind=="browser":return read_public_page(prompt)
@@ -81,6 +82,7 @@ def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
     if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or SENSITIVE.search(p) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
+    if k=="github_build" and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
     if k=="browser" and not allowed_url(p):raise ValueError("unsupported public URL")
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -96,6 +98,9 @@ def submit(body):
         return public(c.execute("SELECT * FROM jobs WHERE id=?",(ident,)).fetchone())
 def public(row):
     return {k:row[k] for k in ("id","kind","status","result","error")} if row else None
+def history():
+    with db() as c:
+        return [{"id":r["id"],"kind":r["kind"],"status":r["status"]} for r in c.execute("SELECT id,kind,status FROM jobs ORDER BY created DESC LIMIT 10")]
 def get(ident,cancel=False):
     with db() as c:
         if cancel:c.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status IN ('queued','running')",(ident,))
@@ -138,6 +143,7 @@ class Handler(BaseHTTPRequestHandler):
         if not TOKEN or not secrets.compare_digest(supplied.encode(),("Bearer "+TOKEN).encode()):return self.respond(401,{"error":"unauthorized"})
         try:
             if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3"})
+            if not post and self.path=="/v1/dnz/jobs":return self.respond(200,{"jobs":history()})
             if post and self.path=="/v1/dnz/jobs":
                 n=int(self.headers.get("Content-Length","0"))
                 if not 1<=n<=4096:return self.respond(413,{"error":"size"})
