@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { answer, gemmaState } from './brain';
+import { draftWithConfiguredBrains, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
 import { runCloud, cloudConnected } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
@@ -55,20 +55,19 @@ export function generateGame(request: string): string {
   return '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>'+theme.title+'</title><style>*{box-sizing:border-box}body{margin:0;background:#070b18;color:white;font:16px system-ui;display:grid;place-items:center;min-height:100dvh;touch-action:none}main{width:min(100%,480px);padding:12px}canvas{width:100%;height:auto;border:1px solid #334155;border-radius:16px;background:#111827;touch-action:none}button{width:100%;padding:14px;border:0;border-radius:12px;background:'+theme.palette+';color:#111827;font-weight:bold}p{color:#cbd5e1}</style><main><h1>'+theme.title+'</h1><p>Parmağınla hareket et, engellerden kaç, yıldızları topla.</p><canvas width="360" height="500" aria-label="Oyun alanı"></canvas><p id="score" aria-live="polite">Puan: 0</p><button id="restart">Başlat / Yeniden oyna</button></main><script>'+
   '(()=>{const c=document.querySelector("canvas"),g=c.getContext("2d"),score=document.querySelector("#score");let x=180,target=180,items=[],points=0,frame=0,alive=false,last=0,acc=0;const hue="'+theme.palette+'",base='+theme.speed+';function reset(){x=target=180;items=[];points=frame=acc=0;alive=true;score.textContent="Puan: 0";}document.querySelector("#restart").onclick=reset;function move(e){const r=c.getBoundingClientRect();target=Math.max(16,Math.min(344,(e.clientX-r.left)*360/r.width));}c.addEventListener("pointerdown",e=>{c.setPointerCapture(e.pointerId);move(e)});c.addEventListener("pointermove",e=>{if(e.buttons||e.pointerType==="touch")move(e)});window.addEventListener("keydown",e=>{if(e.key==="ArrowLeft")target=Math.max(16,target-32);if(e.key==="ArrowRight")target=Math.min(344,target+32);if(e.key==="Enter")reset()});function tick(t){const dt=Math.min(2,(t-last)/16.67||1);last=t;g.fillStyle="#0b1020";g.fillRect(0,0,360,500);for(let i=0;i<45;i++){g.fillStyle=i%4===0?hue:"#334155";g.fillRect((i*89)%360,(i*47+frame*.3)%500,2,2)}if(alive){frame+=dt;acc+=dt;x+=(target-x)*Math.min(1,.19*dt);if(acc>Math.max(14,42-frame/220)){acc=0;items.push({x:18+Math.random()*324,y:-20,good:Math.random()<.28})}for(const a of items){a.y+=(base+Math.min(5,frame/650))*dt;if(Math.abs(a.x-x)<23&&Math.abs(a.y-445)<25){if(a.good){points+=10;a.y=600}else alive=false}}items=items.filter(a=>a.y<530);points+=dt*.04;score.textContent="Puan: "+Math.floor(points)+(alive?"":" • Oyun bitti")}for(const a of items){g.fillStyle=a.good?"#facc15":"#f43f5e";g.beginPath();g.arc(a.x,a.y,a.good?9:15,0,Math.PI*2);g.fill()}g.fillStyle=hue;g.beginPath();g.moveTo(x,427);g.lineTo(x-15,462);g.lineTo(x+15,462);g.closePath();g.fill();if(!alive){g.fillStyle="#020617b9";g.fillRect(0,195,360,90);g.fillStyle="white";g.font="bold 22px system-ui";g.textAlign="center";g.fillText(frame?"Tekrar dene!":"Başlat düğmesine bas",180,245)}requestAnimationFrame(tick)}requestAnimationFrame(tick)})();</script></html>';
 }
-async function generateCode(request:string, signal:AbortSignal):Promise<string|null> {
-  if ((await gemmaState()).state !== 'ready' || signal.aborted) return null;
-  let result='';
-  const bounded=AbortSignal.any([signal,AbortSignal.timeout(120000)]);
-  try {
-    for await(const delta of answer({name:'Gemma'},[{role:'system',content:'Kullanıcının istediği yazılım için kaynak kod taslağı üret. Yalnızca kod ve kısa açıklamalar; dosya veya komut çalıştırma, gizli bilgi isteme. Test edilmemiş olduğunu belirt.'},{role:'user',content:request}],null,bounded)){
-      result+=delta;
-      if(result.length>24000)return null;
-    }
-    return bounded.aborted || !result.trim() ? null : result;
-  } catch{return null;}
+async function generateCode(request:string,signal:AbortSignal):Promise<string|null>{
+  const result=await draftWithConfiguredBrains(request,signal);
+  return result?("Model: "+result.source+"\nTest edilmemiş kaynak kod taslağı:\n"+result.text):null;
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
   const clean=stripDnz(input);
+  const provider=requestedProvider(clean);
+  if(provider){
+    const reply=await askConfiguredProvider(provider.provider,provider.question,signal);
+    if(reply)return provider.provider+' API yanıtı: '+reply;
+    if(signal.aborted)return null;
+    return provider.provider+' API bağlantısı hazır değil veya yanıt alınamadı. Ayarlarda ilgili modeli etkinleştirmen gerekir. Bu, ChatGPT veya Claude uygulamasına mesaj göndermez.';
+  }
   const share=clean.match(/^(?:chatgpt(?:'ye|’ye|ye|ye\s+)|chat gpt(?:'ye|’ye|ye)?)\s*(?:şunu\s+)?(?:sor|yaz)\s*:\s*(.{2,280})$/iu);
   if(share&&!SENSITIVE.test(share[1])&&!signal.aborted){
     const r=await invoke<{said?:string}>('plugin:ultroncommand|run',{action:'sharedraft',text:share[1],lang:'tr-TR'}).catch(()=>null);
@@ -88,12 +87,12 @@ export async function runAgent(input:string, signal:AbortSignal):Promise<string|
       }
       const content=request.kind==='game'?generateGame(request.text):await generateCode(request.text,signal);
       if(signal.aborted)return null;
-      if(!content)return 'Kod taslağı oluşturulamadı. Gemma modelinin hazır olduğunu kontrol et.';
+      if(!content)return 'Kod taslağı oluşturulamadı. Gemma veya ayarlarda etkinleştirilen çevrimiçi modelin bağlantısını kontrol et.';
       const r=await invoke<{said?:string;ok?:boolean}>('plugin:ultroncommand|run',{action:'agentsave',text:JSON.stringify({kind:request.kind,content}),lang:'tr-TR'});
       if(!r.ok)return r.said||'Dosya kaydedilemedi.';
       return (r.said||'Dosya kaydedildi.')+(request.kind==='game'?' Bu çevrimdışı HTML mini oyun prototipidir, APK/AAB değildir.':' Bu kaynak kod taslağı çalıştırılmadı ve test edilmedi.')+' Dışa aktarmak için son projeyi paylaş de.'+(/play console|google play|mağaza/iu.test(input)?' Play Console yüklemesi yapılmadı.':'');
     }catch{return 'Proje işlemi tamamlanmadı. Kaydedildiğini doğrulayamadım.';}
   }
-  const plan=naturalPhonePlan(input);
+  const plan=naturalPhonePlan(input)??await groundedPlan(clean,signal);
   return plan?executeTaskPlan(plan,signal):null;
 }
