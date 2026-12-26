@@ -64,6 +64,14 @@ class SafeBaseline(unittest.TestCase):
         for permission in ("SEND_SMS", "READ_SMS", "READ_CONTACTS", "QUERY_ALL_PACKAGES", "MANAGE_EXTERNAL_STORAGE"):
             self.assertNotIn(permission, manifest)
 
+    def test_agent_lab_isolation_and_file_scope(self):
+        source = (MAIN / "java/com/ultron/phone/CommandPlugin.kt").read_text()
+        self.assertIn('File(activity.filesDir, "dnz-agent")', source)
+        self.assertIn('file.readText(Charsets.UTF_8) != content', source)
+        self.assertIn('Intent.createChooser(intent, "DNZ proje dosyasını paylaş")', source)
+        self.assertIn('applicationId = "com.ultron.phone.agentlab"', (MAIN.parents[1] / "build.gradle.kts").read_text())
+        self.assertNotIn("BIND_ACCESSIBILITY_SERVICE", (MAIN / "AndroidManifest.xml").read_text())
+
     def test_model_transfer_is_verified(self):
         source = (MAIN / "java/com/ultron/phone/BrainPlugin.kt").read_text()
         build = (ROOT / "android/src-tauri/build.rs").read_text()

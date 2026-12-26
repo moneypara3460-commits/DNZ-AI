@@ -18,3 +18,5 @@ it('creates a deterministic offline game prototype, not arbitrary executable mod
  const html=generateGame('uzay <script>evil()</script>');
  expect(html).toContain('Galaksi Kaçışı');expect(html).toContain('requestAnimationFrame');expect(html).not.toContain('evil()');expect(html).not.toMatch(/https?:\/\//);
 });
+
+it('accepts natural inflections and refuses unrecognized downloads',()=>{expect(artifactRequest('bana bir korku oyunu yap')?.kind).toBe('game');expect(artifactRequest('son dosyayı dışa aktar')?.kind).toBe('export');expect(naturalPhonePlan('bir dosya indir')).toBeNull();});

@@ -5,7 +5,7 @@ import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './co
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
 const HANDOFF = new Set(['open','youtubesearch','mapssearch','websearch']);
 const SENSITIVE = /şifre|parola|password|otp|cvv|iban|kredi kartı|(?:\d[ -]?){9,}/iu;
-const UNSUPPORTED = /(?:google play|play console|mağazaya|yayınla|yayımla|apk oluştur|aab oluştur|yükle|indir|sil|gönder|satın al|ödeme yap|hesabıma gir)/iu;
+const UNSUPPORTED = /(?:google play|play console|mağazaya|yayınla|yayımla|apk oluştur|aab oluştur|yükle|(?:apk|uygulama|dosya|program)\s+indir|sil|gönder|satın al|ödeme yap|hesabıma gir)/iu;
 
 export function stripDnz(text: string): string {
   return text.trim().replace(/^(?:dnz(?:\s*(?:ai|ay|ey ay))?|deniz)[,:\s]+/iu,'').replace(/^lütfen\s+/iu,'').trim();
@@ -36,10 +36,10 @@ export function naturalPhonePlan(input: string): TaskPlan | null {
 }
 export function artifactRequest(input: string): {kind:'game'|'code'|'export'|'status'; text:string} | null {
   const t = stripDnz(input).replace(/[.!?]+$/,'');
-  if (/^(?:son (?:proje|dosya)yı (?:paylaş|dışa aktar)|projeyi dışa aktar)$/iu.test(t)) return {kind:'export',text:''};
+  if (/^(?:son (?:projeyi|dosyayı) (?:paylaş|dışa aktar)|projeyi dışa aktar)$/iu.test(t)) return {kind:'export',text:''};
   if (/^(?:son proje durumu|projem ne durumda|son dosya durumu)$/iu.test(t)) return {kind:'status',text:''};
   if (SENSITIVE.test(t) || t.length > 500) return null;
-  if (/\boyun\b/iu.test(t) && /\b(?:yap|geliştir|oluştur|tasarla)\b/iu.test(t)) return {kind:'game',text:t};
+  if (/\boyun(?:u|unu|lar)?\b/iu.test(t) && /\b(?:yap|geliştir|oluştur|tasarla)\b/iu.test(t)) return {kind:'game',text:t};
   if (/^(?:bana\s+)?(?:kod yaz|kod oluştur|kaynak kod yaz)\s*:\s*.+$/iu.test(t)) return {kind:'code',text:t.replace(/^.*?:\s*/u,'')};
   return null;
 }
