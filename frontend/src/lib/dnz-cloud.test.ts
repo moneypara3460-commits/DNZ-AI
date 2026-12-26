@@ -42,3 +42,8 @@ it('restores job history without persisting credentials',async()=>{
  expect(await runCloud('Bulut görevini aç: '+id,signal)).not.toContain('uyuşmadı');
  disconnectCloud();vi.unstubAllGlobals();
 });
+
+it('routes only explicitly scoped repair commands',()=>{
+ expect(cloudRequest('GitHub hatayı düzelt: dnz/generated-0123456789abcdef')).toEqual({kind:'github_repair',prompt:'dnz/generated-0123456789abcdef'});
+ expect(cloudRequest('GitHub hatayı düzelt: main')).toBeNull();
+});
