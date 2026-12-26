@@ -26,6 +26,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
       - name: Cloud worker and publisher tests
         working-directory: agent-cloud
         run: python3 -m unittest discover -v
@@ -181,7 +184,8 @@ jobs:
       - name: Build standalone game APK and unsigned AAB
         run: |
           sdkmanager --install --channel=0 "platforms;android-36" "build-tools;36.0.0"
-          python3 agent-cloud/project_builder.py "uzay oyunu" agent-game/app/src/main/assets/index.html
+          mkdir -p game-dist
+          python3 agent-cloud/game_pipeline.py "uzay oyunu" agent-game/app/src/main/assets/index.html --report game-dist/production-report.json
           chmod +x android/src-tauri/gen/android/gradlew
           android/src-tauri/gen/android/gradlew -p agent-game :app:assembleDebug :app:bundleRelease
           mkdir -p game-dist

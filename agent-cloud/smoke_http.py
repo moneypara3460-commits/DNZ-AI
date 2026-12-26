@@ -28,6 +28,8 @@ for _ in range(40):
         result=json.loads(row["result"])
         assert result["sha256"]==hashlib.sha256(result["content"].encode()).hexdigest()
         assert result["format"]=="dnz-game-v1"
+        assert "runtime_test" in result["stages"] and "passed" in result["verification"]
+        assert result["store_preflight"]["status"]=="not_uploaded"
         print(j["id"]);break
     if row["status"]=="failed":raise RuntimeError("game task failed")
     time.sleep(.5)

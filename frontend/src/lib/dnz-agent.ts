@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { answer, gemmaState } from './brain';
-import { runCloud } from './dnz-cloud';
+import { runCloud, cloudConnected } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
@@ -74,7 +74,9 @@ export async function runAgent(input:string, signal:AbortSignal):Promise<string|
     const r=await invoke<{said?:string}>('plugin:ultroncommand|run',{action:'sharedraft',text:share[1],lang:'tr-TR'}).catch(()=>null);
     return r?.said||'Paylaşım taslağı açılamadı.';
   }
-  const remote=await runCloud(clean,signal);
+  const game=artifactRequest(clean);
+  const automaticGame=cloudConnected()&&game?.kind==='game'&&!/^bulutta\s/iu.test(clean);
+  const remote=await runCloud(clean,signal,automaticGame);
   if(remote!==null)return remote;
   const request=artifactRequest(input);
   if(request){

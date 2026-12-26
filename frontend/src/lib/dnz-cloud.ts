@@ -26,8 +26,8 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  if(!m)return null;
  return {kind:m[1].toLocaleLowerCase('tr-TR')==='araştır'?'research':m[1].toLocaleLowerCase('tr-TR')==='kod yaz'?'code':m[1].toLocaleLowerCase('tr-TR')==='belge oku'?'browser':m[1].toLocaleLowerCase('tr-TR')==='oyun yap'?'game':'store',prompt:m[2].trim()};
 }
-export async function runCloud(text:string,signal:AbortSignal):Promise<string|null>{
- const request=cloudRequest(text);
+export async function runCloud(text:string,signal:AbortSignal,automaticGame=false):Promise<string|null>{
+ const request=automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:cloudRequest(text);
  const save=/^bulut projesini kaydet$/iu.test(text.trim());
  if(!request&&!save&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
  const c=connection;
@@ -49,6 +49,7 @@ export async function runCloud(text:string,signal:AbortSignal):Promise<string|nu
   const r=await call(c,'/v1/dnz/jobs',signal,{...request,request_id:crypto.randomUUID()}) as Job;
   if(!/^[a-f0-9]{32}$/.test(r.id))return 'Sunucu geçerli görev kimliği vermedi.';
   lastJob=r.id;
+  if(request.kind==='game')return finishGame(c,r,signal);
   return 'Bulut görevi oluşturuldu. '+report(r)+' Sonucu almak için bulut görevi durumu de.';
  }catch{return 'Bulut işlemi doğrulanamadı. Bağlantıyı kontrol et; işlemi tamamlanmış saymıyorum.';}
 }
@@ -64,3 +65,29 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 function report(j:Job){if(j.kind==='game'&&j.status==='completed')return 'Durum: tamamlandı. Oyun prototipi sunucuda hazır. Cihaza almak için bulut projesini kaydet de.';return 'Durum: '+({queued:'sırada',running:'çalışıyor',completed:'tamamlandı',failed:'başarısız',cancelled:'iptal edildi'}[j.status]||'bilinmiyor')+'. '+(typeof j.result==='string'?j.result.slice(0,18000):typeof j.error==='string'?j.error.slice(0,500):'');}
+
+async function finishGame(c:Connection,initial:Job,signal:AbortSignal):Promise<string>{
+ let row=initial;
+ const bounded=AbortSignal.any([signal,AbortSignal.timeout(90000)]);
+ try{
+  while(row.status==='queued'||row.status==='running'){
+   bounded.throwIfAborted();
+   await new Promise<void>((resolve,reject)=>{
+    const abort=()=>{clearTimeout(timer);reject(Error('aborted'));};
+    const timer=setTimeout(()=>{bounded.removeEventListener('abort',abort);resolve();},1200);
+    bounded.addEventListener('abort',abort,{once:true});
+    if(bounded.aborted)abort();
+   });
+   if(connection!==c)return 'Bulut bağlantısı değişti. Dosya kaydedilmedi.';
+   row=await call(c,'/v1/dnz/jobs/'+initial.id,bounded) as Job;
+   if(row.id!==initial.id||row.kind!=='game')return 'Görev kimliği uyuşmadı.';
+  }
+  if(row.status!=='completed'||typeof row.result!=='string')return report(row);
+  const a=await verifyGameArtifact(row.result);
+  if(!a||bounded.aborted||connection!==c)return 'Proje bütünlüğü doğrulanamadı.';
+  const proof=JSON.parse(row.result);
+  if(!Array.isArray(proof.stages)||!proof.stages.includes('runtime_test')||proof.store_preflight?.status!=='not_uploaded')return 'Sunucu çalışma testi kanıtı vermedi.';
+  const saved=await invoke<{ok?:boolean;said?:string}>('plugin:ultroncommand|run',{action:'agentsave',lang:'tr-TR',text:JSON.stringify({kind:'game',content:a.content})});
+  return saved.ok?'Oyun prototipi üretildi, çalışma testi sunucuda geçti, dosya telefona kaydedildi. '+a.title+'. HTML prototipidir; mağazaya yüklenmedi.':saved.said||'Telefon dosyayı kaydedemedi.';
+ }catch{return 'Görev sunucuya iletildi ancak bu oturumda sonuca ulaşılamadı. Bulut görevi durumu ile kontrol edebilirsin.';}
+}

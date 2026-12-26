@@ -1,7 +1,7 @@
 """Single-owner DNZ V2 worker: durable, bounded jobs, no shell or browser automation."""
 import os, json, sqlite3, secrets, re, threading, time, html
 from browser_reader import allowed_url, read_public_page
-from project_builder import build as build_game
+from game_pipeline import make_game
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode, quote
@@ -49,7 +49,7 @@ def execute(kind,prompt):
         designer=None
         if os.getenv("DNZ_MODEL_API_KEY") and os.getenv("DNZ_MODEL_NAME"):
             designer=lambda p,e:model_answer(p,"Return only JSON with exact keys title (3-50 letters/numbers/spaces), theme (space/horror/neon), speed integer 2-6, spawn integer 15-65. "+e)
-        return json.dumps(build_game(prompt,designer),ensure_ascii=False)
+        return json.dumps(make_game(prompt,designer),ensure_ascii=False)
     if kind=="research": return research(prompt)
     if kind=="store":
         return ("Mağaza taslağı (yayımlanmadı)\nÜrün isteği: "+prompt+
