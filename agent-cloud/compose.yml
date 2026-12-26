@@ -1,0 +1,17 @@
+services:
+  dnz-agent:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      DNZ_AGENT_TOKEN: ${DNZ_AGENT_TOKEN:?Set a strong private token}
+      DNZ_MODEL_API_KEY: ${DNZ_MODEL_API_KEY:-}
+      DNZ_MODEL_NAME: ${DNZ_MODEL_NAME:-}
+    volumes: ["jobs:/data"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    restart: unless-stopped
+volumes:
+  jobs:

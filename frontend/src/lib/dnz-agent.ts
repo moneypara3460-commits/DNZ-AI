@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { answer, gemmaState } from './brain';
+import { runCloud } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
@@ -67,6 +68,8 @@ async function generateCode(request:string, signal:AbortSignal):Promise<string|n
   } catch{return null;}
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
+  const remote=await runCloud(stripDnz(input),signal);
+  if(remote!==null)return remote;
   const request=artifactRequest(input);
   if(request){
     try {
