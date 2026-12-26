@@ -33,7 +33,7 @@ class SafeBaseline(unittest.TestCase):
             self.assertNotIn(token, source)
         for token in ("ACTION_CLICK", "30_000", "TYPE_ACCESSIBILITY_OVERLAY", "isKeyguardLocked", "if (arrived)", "if (!approved)", "DURDUR / KAPAT"):
             self.assertIn(token, source)
-        self.assertIn('applicationIdSuffix = ".screenlab"', (MAIN.parents[1] / "build.gradle.kts").read_text())
+        self.assertIn('applicationId = "com.ultron.phone.screenlab"', (MAIN.parents[1] / "build.gradle.kts").read_text())
         self.assertNotIn("PilotService", (MAIN / "AndroidManifest.xml").read_text())
 
     def test_pilot_bridge_has_no_execution(self):

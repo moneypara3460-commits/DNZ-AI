@@ -95,6 +95,16 @@ jobs:
         run: |
           # Every build gets a higher versionCode, so Android always treats it as an update.
           ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64 --config "{\"bundle\":{\"android\":{\"versionCode\":$((1000100 + GITHUB_RUN_NUMBER))}}}"
+      - name: Verify isolation before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -nE 'namespace|applicationId' android/src-tauri/gen/android/app/build.gradle.kts
+          mapfile -t apks < <(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "${apks[0]}" > "$RUNNER_TEMP/screenlab-badging.txt"
+          grep '^package:' "$RUNNER_TEMP/screenlab-badging.txt"
+          grep -q "^package: name='com.ultron.phone.screenlab'" "$RUNNER_TEMP/screenlab-badging.txt" || { echo "::error::Refusing to sign non-isolated Screen LAB APK"; exit 1; }
       - name: Required persistent test signing
         shell: bash
         env:
