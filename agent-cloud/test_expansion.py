@@ -23,6 +23,9 @@ class ExpansionTests(unittest.TestCase):
         with patch.dict(os.environ,{"DNZ_GITHUB_REPO":"test/game","DNZ_GITHUB_TOKEN":"fake"}):
             r=make_branch("uzay",send)
         self.assertFalse(r["merged"])
+        self.assertIn("/git/ref/heads/dnz/build-base",calls[1][1])
+        self.assertIn("/actions?query=branch",r["build_url"])
+        self.assertEqual(r["build_status"],"requested via branch push; not verified")
         self.assertTrue(r["branch"].startswith("dnz/generated-"))
         self.assertFalse(any(m in ("DELETE","PATCH","PUT") for m,_,_ in calls))
         self.assertTrue(all(p.startswith("/repos/test/game") for _,p,_ in calls))
