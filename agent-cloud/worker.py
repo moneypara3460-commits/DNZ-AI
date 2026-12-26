@@ -81,7 +81,7 @@ def init():
 def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
-    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or SENSITIVE.search(p) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
+    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k!='github_build' and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
     if k=="github_build" and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
     if k=="browser" and not allowed_url(p):raise ValueError("unsupported public URL")
     with db() as c:

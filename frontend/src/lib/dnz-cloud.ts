@@ -8,8 +8,8 @@ export function cloudOrigin(raw:string):string|null{
 }
 export function cloudConnected(){return connection!==null;}
 export function disconnectCloud(){connection=null;lastJob='';}
-async function call(c:Connection,path:string,signal:AbortSignal,body?:object):Promise<unknown>{
- const response=await fetch(c.origin+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+c.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+async function call(c:Connection,path:string,signal:AbortSignal,body?:object,timeoutMs=15000):Promise<unknown>{
+ const response=await fetch(c.origin+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+c.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)])});
  if(!response.ok)throw Error('HTTP '+response.status);
  return response.json();
 }
@@ -17,14 +17,14 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const origin=cloudOrigin(raw);
  if(!origin||!/^[A-Za-z0-9_-]{32,128}$/.test(token))return false;
  const c={origin,token};
- try{const r=await call(c,'/v1/dnz/health',signal) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
+ try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
 }
 export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build';prompt:string}|null{
  const t=text.trim();
- if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
- if(/^github (?:depo durumu|bağlantı durumu)$/iu.test(t))return {kind:'github_status',prompt:'status'};
  const build=t.match(/^github derleme durumu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
  if(build)return {kind:'github_build',prompt:build[1].toLowerCase()};
+ if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
+ if(/^github (?:depo durumu|bağlantı durumu)$/iu.test(t))return {kind:'github_status',prompt:'status'};
  const git=t.match(/^github(?:'da|’da|da)\s+(?:yeni dal oluştur|godot projesi oluştur)\s*:\s*(.{2,400})$/iu);
  if(git)return {kind:'github_branch',prompt:git[1].trim()};
  const godot=t.match(/^(?:bulutta\s+)?(?:godot|3d)\s+oyun\s+(?:yap|oluştur|geliştir)\s*:\s*(.{2,400})$/iu);
