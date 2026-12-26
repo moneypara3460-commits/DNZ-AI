@@ -6,6 +6,8 @@ import android.app.DownloadManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -29,6 +31,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -446,6 +449,45 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             val out = JSObject()
             out.put("text", clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString() ?: "")
             invoke.resolve(out)
+        }
+    }
+
+    // One user-selected image only. No storage permission and no persistent image cache.
+    @Command
+    fun screenpick(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        startActivityForResult(invoke, intent, "screenPicked")
+    }
+
+    @ActivityCallback
+    fun screenPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != "content") return invoke.reject("Görsel seçilmedi.")
+        work.execute {
+            try {
+                val bytes = activity.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(65536)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        if (out.size() + n > 12 * 1024 * 1024) throw IllegalArgumentException()
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalArgumentException()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) throw IllegalArgumentException()
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+                val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw IllegalArgumentException()
+                try {
+                    val out = ByteArrayOutputStream()
+                    if (!image.compress(Bitmap.CompressFormat.JPEG, 88, out) || out.size() > 3_000_000) throw IllegalArgumentException()
+                    invoke.resolve(JSObject().apply { put("image", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)) })
+                } finally { image.recycle() }
+            } catch (_: Exception) { invoke.reject("Görsel okunamadı veya çok büyük.") }
         }
     }
 

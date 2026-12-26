@@ -25,6 +25,7 @@ fn main() {
                     "paste",
                     "vaultget",
                     "vaultset",
+                    "screenpick",
                 ]),
             )
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt"]))

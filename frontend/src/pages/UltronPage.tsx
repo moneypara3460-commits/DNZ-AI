@@ -22,6 +22,7 @@ import { executeTaskPlan, parseTaskPlan, parseCommand, runCommand, type TaskPlan
 import { describeModelPlan, isPlanApproval, isPlanCancel, modelPlanRequest, proposeLocalPlan } from '../lib/task-planner';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
+import { analyzeSelectedScreen } from '../lib/screen-analysis';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
@@ -1454,6 +1455,26 @@ export function UltronPage() {
     void stopRecorder();
     void respond(t);
   };
+  const askScreen = async (question: string) => {
+    if (!onPhone() || isSynced()) return;
+    interrupt();
+    phoneEarsRef.current = false;
+    stopNative();
+    setVision(false);
+    const runId = ++runIdRef.current;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    setLocal(true);
+    setSheet('chat');
+    say({ role: 'user', text: 'Seçilen ekran görüntüsünü cihazda analiz et. ' + question.trim().slice(0, 400) });
+    say({ role: 'system', text: 'Yalnızca paylaşmak istediğin görüntüyü seç. Hassas bilgileri önce kırp. Görsel buluta gönderilmez.' });
+    go('thinking');
+    const result = await analyzeSelectedScreen(question, abort.signal).catch(() => 'Görsel analizi başarısız.');
+    if (runId !== runIdRef.current || abort.signal.aborted) return;
+    if (result) say({ role: 'ultron', text: result });
+    abortRef.current = null;
+    go('idle');
+  };
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
     const t = draft.trim();
@@ -1778,6 +1799,8 @@ export function UltronPage() {
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
+          onScreen={askScreen}
+          turkish={settings.lang === 'tr-TR'}
           orb={<canvas key={settings.orb} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (

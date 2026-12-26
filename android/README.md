@@ -102,3 +102,7 @@ Explicit Turkish multi-command requests are validated in full before execution, 
 ## Local Gemma task proposal (experimental, opt-in)
 
 In standalone Turkish Android mode, type "Görev planla: Biraz ışık lazım ve sesi yarıya indir". Gemma runs only locally and proposes a strict JSON list of at most six supported native commands. Nothing executes until the user reviews the displayed plan and types "planı onayla" within 90 seconds. A new request, cancel or interruption discards the pending plan. No arbitrary intents, calls, messages, accessibility, screen taps, credentials, network lookup or cloud fallback in the planner. The model may fail to produce valid JSON; use direct commands then. Device tests are required.
+
+## Local screenshot analysis
+
+Standalone top image button opens Android document picker. Optionally type a question first. A selected image is resized in memory, analyzed only by installed Gemma and not sent to cloud or executed as instructions. No background recording, automatic taps or persistent image cache. Crop sensitive information first. Device testing is pending.
