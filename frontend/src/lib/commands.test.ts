@@ -111,3 +111,11 @@ it('does not start another step after cancellation', async () => {
   await executeTaskPlan(parseTaskPlan('Feneri aç ve feneri kapat')!, controller.signal, runner);
   expect(runner).toHaveBeenCalledTimes(1);
 });
+
+
+it('supports explicit app handoffs without sending any message', () => {
+  expect(said('Haritalarda Taksim ara')).toEqual({ action: 'mapssearch', text: 'Taksim' });
+  expect(said('SMS taslağı: 05551234567 | Merhaba!')).toEqual({ action: 'smsdraft', text: '05551234567|Merhaba!' });
+  expect(said('Paylaşım taslağı: Merhaba, nasılsın?')).toEqual({ action: 'sharedraft', text: 'Merhaba, nasılsın?' });
+  expect(parseTaskPlan('SMS taslağı: 05551234567 | Merhaba, nasılsın')).toBeNull();
+});

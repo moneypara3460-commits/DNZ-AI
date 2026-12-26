@@ -562,6 +562,53 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    // Encrypted user notes live apart from the API key vault.
+    private val memoryPrefs by lazy { activity.getSharedPreferences("dnz_private_memory", Context.MODE_PRIVATE) }
+
+    @Command
+    fun memoryget(invoke: Invoke) {
+        work.execute {
+            synchronized(vaultLock) {
+                try {
+                    val iv = memoryPrefs.getString(VAULT_IV, null)
+                    val ct = memoryPrefs.getString(VAULT_CT, null)
+                    val data = if (iv == null && ct == null) "[]" else {
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, Base64.decode(iv ?: throw IllegalStateException(), Base64.NO_WRAP)))
+                        String(cipher.doFinal(Base64.decode(ct ?: throw IllegalStateException(), Base64.NO_WRAP)), Charsets.UTF_8)
+                    }
+                    invoke.resolve(JSObject().apply { put("data", data) })
+                } catch (_: Exception) { invoke.reject("Hafıza okunamadı.") }
+            }
+        }
+    }
+
+    @Command
+    fun memoryset(invoke: Invoke) {
+        val data = invoke.parseArgs(VaultArgs::class.java).data
+        if (data.length > 22000) return invoke.reject("Hafıza sınırı aşıldı.")
+        work.execute {
+            synchronized(vaultLock) {
+                try {
+                    val items = org.json.JSONArray(data)
+                    if (items.length() > 50 || (0 until items.length()).any { items.get(it) !is String || items.getString(it).length !in 3..200 })
+                        throw IllegalArgumentException()
+                    val editor = memoryPrefs.edit()
+                    if (items.length() == 0) editor.clear()
+                    else {
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.ENCRYPT_MODE, vaultKey())
+                        val ct = cipher.doFinal(data.toByteArray(Charsets.UTF_8))
+                        editor.putString(VAULT_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                            .putString(VAULT_CT, Base64.encodeToString(ct, Base64.NO_WRAP))
+                    }
+                    if (!editor.commit()) throw IllegalStateException()
+                    invoke.resolve()
+                } catch (_: Exception) { invoke.reject("Hafıza yazılamadı.") }
+            }
+        }
+    }
+
     override fun onDestroy() {
         if (onGpu) clearStrikes() // closed, not crashed
         work.execute { synchronized(lock) { engine?.close(); engine = null } }

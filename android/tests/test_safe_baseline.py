@@ -49,6 +49,21 @@ class SafeBaseline(unittest.TestCase):
         self.assertIn("!it.isNetworkConnectionRequired", voice)
         self.assertIn("t.setVoice(turkish)", voice)
 
+    def test_local_screen_and_memory_safety(self):
+        source = (MAIN / "java/com/ultron/phone/BrainPlugin.kt").read_text()
+        screen = (ROOT / "frontend/src/lib/screen-analysis.ts").read_text()
+        memory = (ROOT / "frontend/src/lib/local-memory.ts").read_text()
+        manifest = (MAIN / "AndroidManifest.xml").read_text()
+        for command in ("screenpick", "memoryget", "memoryset"):
+            self.assertIn(f"fun {command}(", source)
+        self.assertIn('getSharedPreferences("dnz_private_memory", Context.MODE_PRIVATE)', source)
+        self.assertIn("12 * 1024 * 1024", source)
+        for code in (screen, memory):
+            self.assertIn("name: 'Gemma'", code)
+            self.assertNotIn("phoneRoutes", code)
+        for permission in ("SEND_SMS", "READ_SMS", "READ_CONTACTS", "QUERY_ALL_PACKAGES", "MANAGE_EXTERNAL_STORAGE"):
+            self.assertNotIn(permission, manifest)
+
     def test_model_transfer_is_verified(self):
         source = (MAIN / "java/com/ultron/phone/BrainPlugin.kt").read_text()
         build = (ROOT / "android/src-tauri/build.rs").read_text()

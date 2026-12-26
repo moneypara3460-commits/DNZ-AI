@@ -132,6 +132,8 @@ function turkishCommand(input: string): Command | null {
   if (m) { const n = Number(m[1]) * ({ saniye: 1, dakika: 60, saat: 3600 } as Record<string, number>)[m[2]]; return n >= 1 && n <= 86400 ? { action: 'timer', number: n } : null; }
   const dial = t.match(/^(\+?[\d ()-]{3,20})(?:['’](?:ı|i|u|ü))?\s+ara$/iu);
   if (dial) return { action: 'call', text: dial[1].replace(/[^\d+]/g, '') };
+  const map = t.match(/^(?:haritalarda|google haritalar(?:'da|’da|da))\s+(.{2,100})\s+ara$/iu);
+  if (map) return { action: 'mapssearch', text: map[1].trim() };
   const youtube = t.match(/^youtube(?:'da|’da| da|da)\s+(.{2,100})\s+ara$/iu);
   if (youtube) return { action: 'youtubesearch', text: youtube[1].trim() };
   const search = t.match(/^(?:google(?:'da|’da| da)|internette)\s+(.{2,100})\s+ara$/iu);
@@ -146,6 +148,13 @@ function turkishCommand(input: string): Command | null {
 }
  
 export function parseCommand(said: string, linked = false, now = new Date()): Command | null {
+  if (!linked) {
+    const sms = said.trim().match(/^sms taslağı\s*:\s*(\+?\d{7,15})\s*\|\s*(.{1,300})$/iu);
+    if (sms) return { action: 'smsdraft', text: sms[1] + '|' + sms[2].trim() };
+    const share = said.trim().match(/^paylaşım taslağı\s*:\s*(.{1,300})$/iu);
+    if (share) return { action: 'sharedraft', text: share[1].trim() };
+    if (/^(?:sms|paylaşım) taslağı\s*:/iu.test(said.trim())) return null;
+  }
   const words = said.trim().replace(FILLER, '');
   const phoneTr = /\s+telefonumda$/iu;
   if (!linked || phoneTr.test(words)) {
@@ -174,9 +183,9 @@ export const runCommand = (c: Command, lang = 'en-US'): Promise<string | null> =
  */
 export type TaskPlan = { commands: Command[]; error?: string };
 const LOCAL_TASKS = new Set(['torch', 'battery', 'volume', 'louder', 'quieter', 'pause', 'play', 'next', 'previous']);
-const HANDOFF_TASKS = new Set(['open', 'settings', 'websearch', 'youtubesearch', 'alarm', 'timer', 'call']);
+const HANDOFF_TASKS = new Set(['open', 'settings', 'websearch', 'youtubesearch', 'mapssearch', 'alarm', 'timer', 'call']);
 export function parseTaskPlan(input: string, linked = false, now = new Date()): TaskPlan | null {
-  if (linked || input.length > 600) return null;
+  if (linked || input.length > 600 || /^(?:sms|paylaşım) taslağı\s*:/iu.test(input.trim())) return null;
   const text = input.trim().replace(/^(?:dnz ai[, ]+|lütfen\s+|önce\s+)+/iu, '');
   // Only explicit conjunctions or punctuation between complete commands.
   const parts = text.split(/(?:[,;]\s*(?:(?:ve\s+)?(?:ardından|sonra)\s+)?|\s+(?:ve sonra|ve ardından|ve|ardından|sonra)\s+)/iu)

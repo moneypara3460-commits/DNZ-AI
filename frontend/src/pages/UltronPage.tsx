@@ -23,6 +23,7 @@ import { describeModelPlan, isPlanApproval, isPlanCancel, modelPlanRequest, prop
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { analyzeSelectedScreen } from '../lib/screen-analysis';
+import { answerFromMemory, localMemoryCommand, memoryQuestion } from '../lib/local-memory';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
@@ -997,6 +998,18 @@ export function UltronPage() {
         return go('idle');
       }
 
+      if (onPhone() && !isSynced() && s.lang === 'tr-TR') {
+        const question = memoryQuestion(text);
+        const memo = question !== null ? await answerFromMemory(question, abort.signal) : await localMemoryCommand(text, undefined, !spoken);
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        if (memo !== null) {
+          if (memo) say({ role: 'ultron', text: memo });
+          abortRef.current = null;
+          phoneEarsRef.current = false;
+          stopNative();
+          return go('idle');
+        }
+      }
       const view = onPhone() ? cameraCommand(text, camRef.current) : null;
       if (view) {
         setVision(view !== 'off');

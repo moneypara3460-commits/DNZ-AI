@@ -26,6 +26,8 @@ fn main() {
                     "vaultget",
                     "vaultset",
                     "screenpick",
+                    "memoryget",
+                    "memoryset",
                 ]),
             )
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt"]))

@@ -106,3 +106,10 @@ In standalone Turkish Android mode, type "Görev planla: Biraz ışık lazım ve
 ## Local screenshot analysis
 
 Standalone top image button opens Android document picker. Optionally type a question first. A selected image is resized in memory, analyzed only by installed Gemma and not sent to cloud or executed as instructions. No background recording, automatic taps or persistent image cache. Crop sensitive information first. Device testing is pending.
+
+
+## Private Turkish memory and app handoffs
+
+Use `Hatırla: Kahveyi sade severim`, `Hafızamı göster`, `Hafızadan sil: Kahveyi sade severim`, `Tüm hafızamı sil` (delete commands typed), `Hafızamdan cevapla: Ne severim?`. Notes use separate Android Keystore AES-GCM storage and a local-only explicit answer path, no cloud fallback or shared model history. Upstream English memory is separate. Do not save secrets; common sensitive patterns are rejected. Device tests pending.
+
+Use `Haritalarda Taksim ara`, `SMS taslağı: 05551234567 | Merhaba`, `Paylaşım taslağı: Merhaba`. Android opens the corresponding activity or system chooser. The user reviews and sends, no automatic message sending or extra permissions. No arbitrary cross-app taps.

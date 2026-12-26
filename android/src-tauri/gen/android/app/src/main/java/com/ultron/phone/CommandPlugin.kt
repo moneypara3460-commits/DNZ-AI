@@ -144,6 +144,21 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(a.text.take(100))}")))
             "YouTube search page opened."
         }
+        "mapssearch" -> if (a.text.isBlank() || a.text.length > 100) null else {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(a.text))))
+            "Map search opened."
+        }
+        "smsdraft" -> {
+            val parts = a.text.split('|', limit = 2)
+            if (parts.size != 2 || !Regex("""\+?\d{7,15}""").matches(parts[0]) || parts[1].isBlank() || parts[1].length > 300) null else {
+                go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", parts[0], null)).putExtra("sms_body", parts[1]))
+                "SMS draft opened."
+            }
+        }
+        "sharedraft" -> if (a.text.isBlank() || a.text.length > 300) null else {
+            go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.text), "Paylaşım uygulamasını seç"))
+            "Share chooser opened."
+        }
         "playthis" -> play(a.text.take(100))
         else -> null
     }
@@ -197,6 +212,9 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         a.action == "call" -> "Arama ekranı açıldı. Aramayı sen başlatabilirsin."
         a.action == "websearch" -> "Arama sayfası açılıyor."
         a.action == "youtubesearch" -> "YouTube arama sayfası açılıyor."
+        a.action == "mapssearch" -> "Harita araması açılıyor."
+        a.action == "smsdraft" -> "SMS taslağı açılıyor. Mesajı kontrol edip gönderme işlemini sen yapmalısın."
+        a.action == "sharedraft" -> "Paylaşım ekranı açılıyor. Uygulamayı, alıcıyı ve gönderimi sen seçmelisin."
         a.action == "pause" -> "Müzik duraklatıldı."
         a.action == "play" -> "Müzik oynatılıyor."
         a.action == "next" || a.action == "previous" -> "Şarkı değiştirme komutu gönderildi."
