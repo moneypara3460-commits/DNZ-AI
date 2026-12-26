@@ -967,16 +967,16 @@ export function UltronPage() {
       if (LEARN_VOICE.test(text)) setTour(VOICE);
 
       // A local model may propose a plan, but only an exact typed approval on the next turn executes it.
-      const pending = pendingModelPlan.current;
+      const reviewedPlan = pendingModelPlan.current;
       pendingModelPlan.current = null;
       const request = onPhone() && !isSynced() && s.lang === 'tr-TR' ? modelPlanRequest(text) : null;
       if (onPhone() && (request !== null || isPlanApproval(text) || isPlanCancel(text))) {
         let result: string;
         if (isPlanCancel(text)) result = 'Plan iptal edildi. Hiçbir yeni işlem yapılmadı.';
         else if (isPlanApproval(text)) {
-          if (spoken || !pending || pending.expires < Date.now() || isSynced() || s.lang !== 'tr-TR')
+          if (spoken || !reviewedPlan || reviewedPlan.expires < Date.now() || isSynced() || s.lang !== 'tr-TR')
             result = 'Geçerli plan yok veya yazılı onay gerekli. Hiçbir işlem yapılmadı.';
-          else result = await executeTaskPlan(pending.plan, abort.signal);
+          else result = await executeTaskPlan(reviewedPlan.plan, abort.signal);
         } else {
           setLocal(true);
           const proposed = await proposeLocalPlan(request!, abort.signal).catch(() => null);
