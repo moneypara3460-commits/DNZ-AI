@@ -155,6 +155,14 @@ export function parseCommand(said: string, linked = false, now = new Date()): Co
     if (share) return { action: 'sharedraft', text: share[1].trim() };
     if (/^(?:sms|paylaşım) taslağı\s*:/iu.test(said.trim())) return null;
   }
+  if (!linked) {
+    const screenKeys = said.trim().match(/^ekran hesabı\s*:\s*([0-9+*/=.\s×÷−-]{1,32})$/iu);
+    if (screenKeys) {
+      const text = screenKeys[1].replace(/\s/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+      return /^[0-9+*/=.-]{1,16}$/.test(text) ? { action: 'screenlab', text } : null;
+    }
+    if (/^ekran kontrolü ayarları[.!?]?$/iu.test(said.trim())) return { action: 'screenlabsettings' };
+  }
   const words = said.trim().replace(FILLER, '');
   const phoneTr = /\s+telefonumda$/iu;
   if (!linked || phoneTr.test(words)) {

@@ -1024,6 +1024,13 @@ export function UltronPage() {
       }
       const plan = onPhone() && s.lang === 'tr-TR' ? parseTaskPlan(text, isSynced()) : null;
       const command = onPhone() && !plan ? parseCommand(text, isSynced()) : null;
+      if (spoken && command && ['screenlab', 'screenlabsettings'].includes(command.action)) {
+        say({ role: 'ultron', text: 'Ekran LAB işlemini güvenlik için yazılı başlat.' });
+        abortRef.current = null;
+        phoneEarsRef.current = false;
+        stopNative();
+        return go('idle');
+      }
       const did = plan ? await executeTaskPlan(plan, abort.signal) : ((onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command, s.lang))));
       if (runId !== runIdRef.current) return;
       if (did) {

@@ -1,8 +1,8 @@
-name: DNZ AI Android CI
+name: DNZ AI Screen LAB CI
 
 on:
   push:
-    branches: [security/android-safe-baseline, main]
+    branches: [lab/dnz-live-screen-control]
     paths:
       - 'android/**'
       - 'frontend/**'
@@ -131,16 +131,16 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" > dist-test/signature.txt
           "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > dist-test/manifest.txt
           "$tools/aapt2" dump badging "$apk" > dist-test/badging.txt
-          if grep -Ei 'BIND_ACCESSIBILITY_SERVICE|android.accessibilityservice.AccessibilityService|PilotService' dist-test/manifest.txt; then
-            echo "Unexpected accessibility service in packaged APK"
-            exit 1
-          fi
+          grep -q 'com.ultron.phone.DnzScreenLabService' dist-test/manifest.txt
+          grep -q 'BIND_ACCESSIBILITY_SERVICE' dist-test/manifest.txt
+          if grep -q 'PilotService' dist-test/manifest.txt; then exit 1; fi
+          grep -q "package: name='com.ultron.phone.screenlab'" dist-test/badging.txt
           grep -q "arm64-v8a" dist-test/badging.txt
-          cp "$apk" dist-test/DNZ-AI-arm64-test.apk
-          (cd dist-test && sha256sum DNZ-AI-arm64-test.apk > SHA256SUMS)
+          cp "$apk" dist-test/DNZ-AI-screenlab-arm64-test.apk
+          (cd dist-test && sha256sum DNZ-AI-screenlab-arm64-test.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: DNZ-AI-arm64-test
+          name: DNZ-AI-screenlab-arm64-test
           path: dist-test/
           if-no-files-found: error
           retention-days: 7
