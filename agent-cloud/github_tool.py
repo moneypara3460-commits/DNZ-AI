@@ -1,5 +1,6 @@
 """Scoped GitHub tool. Fixed generated assets only; never overwrite or merge. Trusted build-base carries CI."""
 import os,json,re,secrets
+from urllib.error import HTTPError
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 from godot_builder import generate
 class NoRedirect(HTTPRedirectHandler):
@@ -35,3 +36,29 @@ def make_branch(prompt,send=request):
     result=send("POST",base+"refs",token,{"ref":"refs/heads/"+name,"sha":commit})
     if result["object"]["sha"]!=commit or result["ref"]!="refs/heads/"+name:raise ValueError("branch not verified")
     return {"repository":repo,"branch":name,"commit":commit,"path":folder,"url":"https://github.com/"+repo+"/tree/"+name,"merged":False,"runtime_test":"awaiting independent CI verification","build_url":"https://github.com/"+repo+"/actions?query=branch%3A"+name.replace("/","%2F"),"build_status":"requested via branch push; not verified"}
+
+def build_status(branch,send=request):
+    """Read only: exact current source commit, known workflow, nonexpired artifact."""
+    if not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",branch):raise ValueError("invalid generated branch")
+    repo,token=config()
+    if not status(send)["private"]:raise ValueError("private workspace required")
+    root="/repos/"+repo
+    sha=send("GET",root+"/git/ref/heads/"+branch,token)["object"]["sha"]
+    if not re.fullmatch(r"[a-f0-9]{40}",sha):raise ValueError("invalid head")
+    out={"branch":branch,"commit":sha,"build_status":"unverified","apk_url":None}
+    try:
+        runs=send("GET",root+"/actions/workflows/dnz-godot-android.yml/runs?event=push&head_sha="+sha+"&per_page=10",token)
+        run=next((x for x in runs.get("workflow_runs",[]) if x.get("head_sha")==sha and x.get("head_branch")==branch and x.get("event")=="push"),None)
+        if run is None:return {**out,"build_status":"not_found"}
+        rid=run.get("id")
+        if type(rid) is not int or rid<1:raise ValueError("invalid run")
+        out.update(run_url="https://github.com/"+repo+"/actions/runs/"+str(rid))
+        if run.get("status")!="completed":return {**out,"build_status":"running"}
+        if run.get("conclusion")!="success":return {**out,"build_status":"failed"}
+        artifacts=send("GET",root+"/actions/runs/"+str(rid)+"/artifacts?per_page=30",token)
+        a=next((x for x in artifacts.get("artifacts",[]) if x.get("name")=="DNZ-Godot-ARM64-test" and x.get("expired") is False and type(x.get("id")) is int and x["id"]>0 and x.get("size_in_bytes",0)>0),None)
+        if not a:return {**out,"build_status":"artifact_missing"}
+        return {**out,"build_status":"verified_ci","apk_url":out["run_url"]+"/artifacts/"+str(a["id"]),"device_test":"not verified"}
+    except HTTPError as e:
+        if e.code in (401,403,404):return {**out,"build_status":"actions_read_unavailable"}
+        raise

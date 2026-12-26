@@ -124,7 +124,7 @@ export function PhoneHud(p: {
         <b>DNZ Bulut bağlantısı</b><span>Kendi HTTPS görev sunucuna bağlan. Anahtar yalnızca bu oturumda tutulur.</span>
         <input value={cloudUrl} onChange={e=>setCloudUrl(e.target.value)} placeholder="https://agent.example.com" autoComplete="off" />
         <input type="password" value={cloudToken} onChange={e=>setCloudToken(e.target.value)} placeholder="Sunucu erişim anahtarı" autoComplete="off" />
-        <button disabled={cloudBusy} onClick={async()=>{setCloudBusy(true);try{const ok=await connectCloud(cloudUrl,cloudToken,AbortSignal.timeout(16000));setCloudNote(ok?'Sunucu doğrulandı.':'Bağlantı doğrulanamadı.');if(ok)setCloudToken('');}finally{setCloudBusy(false);}}}>Bağlan</button>
+        <button disabled={cloudBusy} onClick={async()=>{setCloudBusy(true);try{const ok=await connectCloud(cloudUrl,cloudToken,AbortSignal.timeout(75000));setCloudNote(ok?'Sunucu doğrulandı.':'Bağlantı doğrulanamadı.');if(ok)setCloudToken('');}finally{setCloudBusy(false);}}}>Bağlan</button>
         <button onClick={()=>{disconnectCloud();setCloudToken('');setCloudNote('Bağlantı kesildi.');}}>Bağlantıyı kes</button>
         <span role="status">{cloudNote || (cloudConnected()?'Bağlı':'Bağlı değil')}</span>
         <button onClick={()=>{setCloudToken('');setCloudPanel(false);}}>Kapat</button>

@@ -23,3 +23,6 @@ Explicit Turkish routine requests can be grounded by the router and executed wit
 
 ## Isolated workspace build
 The configured private workspace requires a trusted `dnz/build-base` branch carrying the Godot build workflow. New generated branches inherit it and request a push-triggered build. The result contains a GitHub Actions link, not a success claim. Existing Contents read/write token is used; no workflow editing, Actions write, main changes or production signing keys by the worker. Build CI must independently verify output. The downloadable test APK is debug signed, not a store artifact. Render needs the updated worker deployment for future branches.
+
+## DNZ ENGINEER v1 lab
+Adds authenticated recent job list (IDs, types and status only), job restoration, read-only branch-specific CI and APK status, bounded difficulty/color variants, and touch restart. Commands: Bulut görev geçmişi; Bulut görevini aç: <job ID>; GitHub derleme durumu: dnz/generated-<16 hex>. GitHub Actions read permission may be needed in addition to Contents. No arbitrary execution, no self-modification, no production publication. Database survives only where storage persists. Do not claim device test from CI. Separate branch, not deployed automatically to the existing Render service.
