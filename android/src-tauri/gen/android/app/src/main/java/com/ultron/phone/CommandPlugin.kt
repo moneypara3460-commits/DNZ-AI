@@ -24,6 +24,9 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.IOException
+import java.io.File
+import org.json.JSONObject
+import androidx.core.content.FileProvider
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
@@ -60,6 +63,31 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
+        if (a.action == "assistantrole") {
+            activity.runOnUiThread {
+                val result = try {
+                    if (!activity.hasWindowFocus()) false to "DNZ AI ön planda olmalı."
+                    else if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        val roles = activity.getSystemService(android.app.role.RoleManager::class.java)
+                        if (roles == null || !roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) false to "Bu cihaz asistan rolünü sunmuyor."
+                        else if (roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)) true to "DNZ AI varsayılan asistan olarak seçili. Sistem hareketiyle açabilirsin."
+                        else {
+                            activity.startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT), 4312)
+                            true to "Android asistan seçim ekranı açıldı; seçimin sistem tarafından onaylanması gerekiyor."
+                        }
+                    } else false to "Bu Android sürümünde rol isteği desteklenmiyor."
+                } catch (_: Exception) { false to "Asistan rolü açılamadı." }
+                invoke.resolve(JSObject().apply { put("ok",result.first); put("said",result.second) })
+            }
+            return
+        }
+        if (a.action in setOf("agentsave", "agentexport", "agentstatus")) {
+            activity.runOnUiThread {
+                val result = if (!activity.hasWindowFocus()) false to "DNZ AI ön planda olmalı." else try { agentFile(a) } catch (_: Exception) { false to "Proje dosyası işlemi tamamlanmadı." }
+                invoke.resolve(JSObject().apply { put("ok", result.first); put("said", result.second) })
+            }
+            return
+        }
         val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
             catch (_: SecurityException) { "Your phone didn't allow that." }
         val answer = { text: String? -> invoke.resolve(JSObject().apply {
@@ -102,6 +130,43 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
                 c?.disconnect()
             }
         }
+    }
+
+    private fun agentFile(a: CommandArgs): Pair<Boolean, String> {
+        val dir = File(activity.filesDir, "dnz-agent").apply { mkdirs() }
+        val pointer = File(dir, "latest.txt")
+        if (a.action == "agentsave") {
+            if (a.text.length > 80_000) return false to "Dosya boyutu sınırı aşıldı."
+            val json = JSONObject(a.text)
+            if (json.length() != 2) return false to "Geçersiz dosya isteği."
+            val kind = json.getString("kind")
+            val content = json.getString("content")
+            val name = when (kind) { "game" -> "dnz-game.html"; "code" -> "dnz-code.txt"; else -> return false to "Geçersiz proje türü." }
+            if (content.isBlank() || content.toByteArray(Charsets.UTF_8).size > 64_000) return false to "Geçersiz dosya içeriği."
+            val file = File(dir, name)
+            val temp = File(dir, name + ".tmp")
+            temp.writeText(content, Charsets.UTF_8)
+            if (!temp.renameTo(file) || file.readText(Charsets.UTF_8) != content) return false to "Dosya doğrulanamadı."
+            pointer.writeText(name)
+            return true to ("Proje dosyası kaydedildi ve içeriği doğrulandı: " + name + ".")
+        }
+        val name = if (pointer.isFile) pointer.readText().trim() else ""
+        if (name !in setOf("dnz-game.html", "dnz-code.txt")) return false to "Henüz kayıtlı proje yok."
+        val file = File(dir, name)
+        if (!file.isFile || file.length() !in 1L..64_000L) return false to "Proje dosyası bulunamadı."
+        if (a.action == "agentstatus") return true to ("Son proje: " + name + ", " + file.length() + " bayt. Cihazda kayıtlı; çalıştırma testi veya mağaza yüklemesi yapılmadı.")
+        val export = File(activity.cacheDir, "dnz-agent-export").apply { mkdirs() }
+        val copy = File(export, name)
+        file.copyTo(copy, overwrite = true)
+        val uri = FileProvider.getUriForFile(activity, activity.packageName + ".fileprovider", copy)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = if (name.endsWith(".html")) "text/html" else "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        go(Intent.createChooser(intent, "DNZ proje dosyasını paylaş"))
+        return true to "Paylaşım ekranı açıldı. Dosyayı kaydedeceğin veya paylaşacağın uygulamayı sen seç."
     }
 
     /** What Ultron says, or null when this phone can't: the sentence then goes to the AI. */

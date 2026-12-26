@@ -98,6 +98,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private fun startListening(invoke: Invoke) {
         val args = invoke.parseArgs(ListenArgs::class.java)
         activity.runOnUiThread {
+            if (!activity.hasWindowFocus() || activity.isFinishing) { invoke.reject("DNZ AI ön planda değil"); return@runOnUiThread }
             if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
                 invoke.reject("This phone has no speech recognizer")
                 return@runOnUiThread

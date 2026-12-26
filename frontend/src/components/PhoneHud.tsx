@@ -1,6 +1,7 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { connectCloud, disconnectCloud, cloudConnected } from '../lib/dnz-cloud';
 import { ArrowUp, Camera, Image as ImageIcon, MessageSquareText, Mic, Orbit, PersonStanding, Settings2, Square, X } from 'lucide-react';
 
 /**
@@ -54,12 +55,19 @@ export function PhoneHud(p: {
   onVision: () => void;
   onSettings: () => void;
   onCore: () => void;
+  handsFree: boolean;
+  onHandsFree: () => void;
   onDraft: (s: string) => void;
   onAsk: (s: string) => void;
   onScreen: (question: string) => void;
   turkish: boolean;
 }) {
   const { phase, log } = p;
+  const [cloudPanel,setCloudPanel]=useState(false);
+  const [cloudUrl,setCloudUrl]=useState('');
+  const [cloudToken,setCloudToken]=useState('');
+  const [cloudNote,setCloudNote]=useState('');
+  const [cloudBusy,setCloudBusy]=useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const [talked, setTalked] = useState(false); // since opening: old history isn't a headline
   useEffect(() => {
@@ -110,6 +118,17 @@ export function PhoneHud(p: {
         </button>
       </header>
 
+      <button type="button" className="ph-ico" aria-pressed={p.handsFree} onClick={p.onHandsFree} title="Yalnızca uygulama ön plandayken sesli dinleme" aria-label={p.handsFree ? 'Eller serbest dinlemeyi kapat' : 'Eller serbest dinlemeyi aç'}><Mic size={18}/>{p.handsFree ? ' Açık' : ' Sesli mod'}</button>
+      <button type="button" className="ph-ico" onClick={()=>setCloudPanel(v=>!v)} aria-label="Bulut bağlantısı">Bulut</button>
+      {cloudPanel && <div style={{position:'absolute',inset:'12% 5% auto',zIndex:9,background:'#17212b',padding:16,borderRadius:12,display:'grid',gap:12,color:'white'}}>
+        <b>DNZ Bulut bağlantısı</b><span>Kendi HTTPS görev sunucuna bağlan. Anahtar yalnızca bu oturumda tutulur.</span>
+        <input value={cloudUrl} onChange={e=>setCloudUrl(e.target.value)} placeholder="https://agent.example.com" autoComplete="off" />
+        <input type="password" value={cloudToken} onChange={e=>setCloudToken(e.target.value)} placeholder="Sunucu erişim anahtarı" autoComplete="off" />
+        <button disabled={cloudBusy} onClick={async()=>{setCloudBusy(true);try{const ok=await connectCloud(cloudUrl,cloudToken,AbortSignal.timeout(16000));setCloudNote(ok?'Sunucu doğrulandı.':'Bağlantı doğrulanamadı.');if(ok)setCloudToken('');}finally{setCloudBusy(false);}}}>Bağlan</button>
+        <button onClick={()=>{disconnectCloud();setCloudToken('');setCloudNote('Bağlantı kesildi.');}}>Bağlantıyı kes</button>
+        <span role="status">{cloudNote || (cloudConnected()?'Bağlı':'Bağlı değil')}</span>
+        <button onClick={()=>{setCloudToken('');setCloudPanel(false);}}>Kapat</button>
+      </div>}
       <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
         <svg viewBox="0 0 400 400" aria-hidden>
           <circle cx="200" cy="200" r="190" strokeWidth="6" strokeDasharray="1 8.95" />

@@ -89,3 +89,5 @@ it('says so when it could not check', async () => {
   vi.stubGlobal('fetch', async () => Promise.reject(new Error('offline')));
   expect(await facts('search for cheap flights', go())).toMatch(/couldn’t check/);
 });
+
+it('routes explicit Turkish research to read-only web lookup',()=>{expect(wants('internette Godot 4 araştır')).toEqual({kind:'web',query:'Godot 4'});expect(wants('CNC hakkında araştırma yap')).toEqual({kind:'web',query:'CNC'});expect(wants('internette şifre araştır')).toBeNull();});
