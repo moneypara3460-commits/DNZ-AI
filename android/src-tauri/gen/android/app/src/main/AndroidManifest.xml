@@ -43,7 +43,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Experimental calculator-only service; baseline branch does not register this. -->
+        <activity android:name="com.ultron.phone.DnzScreenPracticeActivity" android:exported="false" android:label="DNZ Ekran Testi" />
+        <!-- Experimental scoped screen service; baseline branch does not register this. -->
         <service android:name="com.ultron.phone.DnzScreenLabService"
             android:label="@string/screen_lab_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"

@@ -156,6 +156,9 @@ export function parseCommand(said: string, linked = false, now = new Date()): Co
     if (/^(?:sms|paylaşım) taslağı\s*:/iu.test(said.trim())) return null;
   }
   if (!linked) {
+    const guided = said.trim().match(/^ekran (görevi|ai)\s*:\s*(.{2,120})$/iu);
+    if (guided) return { action: guided[1].toLocaleLowerCase('tr-TR') === 'ai' ? 'screenguidedai' : 'screenguided', text: guided[2].trim() };
+    if (/^ekran kontrolünü durdur[.!?]?$/iu.test(said.trim())) return { action: 'screenstop' };
     const screenKeys = said.trim().match(/^ekran hesabı\s*:\s*([0-9+*/=.\s×÷−-]{1,32})$/iu);
     if (screenKeys) {
       const text = screenKeys[1].replace(/\s/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
@@ -193,7 +196,7 @@ export type TaskPlan = { commands: Command[]; error?: string };
 const LOCAL_TASKS = new Set(['torch', 'battery', 'volume', 'louder', 'quieter', 'pause', 'play', 'next', 'previous']);
 const HANDOFF_TASKS = new Set(['open', 'settings', 'websearch', 'youtubesearch', 'mapssearch', 'alarm', 'timer', 'call']);
 export function parseTaskPlan(input: string, linked = false, now = new Date()): TaskPlan | null {
-  if (linked || input.length > 600 || /^(?:sms|paylaşım) taslağı\s*:/iu.test(input.trim())) return null;
+  if (linked || input.length > 600 || /^(?:(?:sms|paylaşım) taslağı|ekran (?:görevi|ai))\s*:/iu.test(input.trim())) return null;
   const text = input.trim().replace(/^(?:dnz ai[, ]+|lütfen\s+|önce\s+)+/iu, '');
   // Only explicit conjunctions or punctuation between complete commands.
   const parts = text.split(/(?:[,;]\s*(?:(?:ve\s+)?(?:ardından|sonra)\s+)?|\s+(?:ve sonra|ve ardından|ve|ardından|sonra)\s+)/iu)

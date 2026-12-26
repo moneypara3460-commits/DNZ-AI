@@ -60,14 +60,16 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
-        if (a.action == "screenlabsettings" || a.action == "screenlab") {
+        if (a.action in setOf("screenlabsettings", "screenlab", "screenguided", "screenguidedai", "screenstop")) {
             activity.runOnUiThread {
                 val result = if (!activity.hasWindowFocus()) "DNZ AI ön planda olmalı." else if (a.action == "screenlabsettings") {
                     try {
                         go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         "Android erişilebilirlik ayarları açılıyor. Yalnızca Ekran LAB için ve Android izin veriyorsa kendin etkinleştir."
                     } catch (_: Exception) { "Android ayarları açılamadı." }
-                } else startScreenLab(a.text)
+                } else if (a.action == "screenstop") { DnzScreenLabService.cancel(); "Ekran oturumu durduruldu." }
+                else if (a.action == "screenguided" || a.action == "screenguidedai") DnzScreenLabService.guide(activity, a.text, a.action == "screenguidedai")
+                else startScreenLab(a.text)
                 invoke.resolve(JSObject().apply { put("said", result) })
             }
             return

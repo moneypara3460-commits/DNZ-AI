@@ -98,6 +98,7 @@ class VaultArgs {
 class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     private val work = Executors.newCachedThreadPool()
     @Volatile private var stopNow: () -> Unit = {}
+    init { activeScreenBrain = this }
 
     private fun text(channel: Channel, text: String) = channel.send(JSObject().apply { put("text", text) })
     /** Sent through the channel, not as the command's result: that one may overtake the last words. */
@@ -609,13 +610,37 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun proposeVisibleAction(goal: String, tokens: List<String>, callback: (String?) -> Unit) {
+        if (!model.exists() || tokens.isEmpty() || tokens.any { it !in SCREEN_ACTIONS }) { callback(null); return }
+        work.execute {
+            val result = try {
+                synchronized(lock) {
+                    val config = ConversationConfig(systemInstruction = Contents.of("Choose exactly one allowed action token for the stated goal. Output only that token or NONE. No other text."), samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0))
+                    engine().createConversation(config).use { c ->
+                        val raw = StringBuilder()
+                        runBlocking { kotlinx.coroutines.withTimeout(60_000L) { c.sendMessageAsync(Contents.of(listOf(Content.Text("Goal: $goal. Visible allowed actions: ${tokens.joinToString(", ")}")))).collect { raw.append(it.toString()); if (raw.length > 80) throw IllegalArgumentException() } } }
+                        raw.toString().trim().takeIf { it in tokens }
+                    }
+                }
+            } catch (_: Throwable) { null }
+            callback(result)
+        }
+    }
+
     override fun onDestroy() {
+        if (activeScreenBrain === this) activeScreenBrain = null
         if (onGpu) clearStrikes() // closed, not crashed
         work.execute { synchronized(lock) { engine?.close(); engine = null } }
         super.onDestroy()
     }
 
-    private companion object {
+    companion object {
+        @Volatile private var activeScreenBrain: BrainPlugin? = null
+        private val SCREEN_ACTIONS = setOf("profile", "open_search", "write_query", "write_lab", "scroll", "switch_youtube")
+        internal fun chooseScreenAction(goal: String, tokens: List<String>, callback: (String?) -> Unit) {
+            val brain = activeScreenBrain
+            if (brain == null) callback(null) else brain.proposeVisibleAction(goal, tokens, callback)
+        }
         val CLOUDS = setOf("integrate.api.nvidia.com", "api.anthropic.com", "api.z.ai")
         val PAGES = mapOf(
             "openrouter" to "https://openrouter.ai/settings/keys",

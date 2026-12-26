@@ -19,6 +19,7 @@ import android.widget.TextView
 /** Local, calculator-only, short-lived experiment. No generic gestures or text entry. */
 class DnzScreenLabService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
+    private val guided by lazy { DnzGuidedScreen(this) }
     private val wm by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
     private var panel: LinearLayout? = null
     private var status: TextView? = null
@@ -40,9 +41,10 @@ class DnzScreenLabService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // No passive collection. Poll only during an explicitly armed session.
     }
-    override fun onInterrupt() = stopSession()
+    override fun onInterrupt() { stopSession(); guided.stop() }
     override fun onDestroy() {
         stopSession()
+        guided.stop()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -50,6 +52,7 @@ class DnzScreenLabService : AccessibilityService() {
     private fun begin(pkg: String, sequence: String): Boolean {
         if (pkg !in PACKAGES || !validKeys(sequence)) return false
         stopSession()
+        guided.stop()
         target = pkg
         keys = sequence
         deadline = SystemClock.elapsedRealtime() + 30_000
@@ -182,7 +185,12 @@ class DnzScreenLabService : AccessibilityService() {
         fun connected() = instance != null
         // Called only on the main thread, by the foreground DNZ activity.
         fun arm(pkg: String, sequence: String) = instance?.begin(pkg, sequence) == true
-        fun cancel() { instance?.stopSession() }
+        fun cancel() { instance?.let { it.stopSession(); it.guided.stop() } }
+        fun guide(activity: android.app.Activity, input: String, ai: Boolean): String {
+            val live = instance ?: return "Ekran LAB erişilebilirlik izni kapalı."
+            live.stopSession()
+            return live.guided.start(activity, input, ai)
+        }
         fun validKeys(value: String) = value.matches(Regex("[0-9+*/=.-]{1,16}"))
 
         internal fun calculatorKey(text: String?, description: String?, id: String?): Char? {

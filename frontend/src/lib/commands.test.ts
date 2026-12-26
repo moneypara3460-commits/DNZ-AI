@@ -129,3 +129,12 @@ it('parses only explicit bounded calculator-screen sessions', () => {
   expect(said('Ekran hesabı: 7', true)).toBeNull();
   expect(parseTaskPlan('Feneri aç ve ekran hesabı: 7')?.error).toBeTruthy();
 });
+
+
+it('requires explicit guided-screen requests and never adds them to a generic multi-command plan', () => {
+  expect(said('Ekran görevi: Instagram profil')).toEqual({ action: 'screenguided', text: 'Instagram profil' });
+  expect(said('Ekran ai: YouTube ara | CNC')).toEqual({ action: 'screenguidedai', text: 'YouTube ara | CNC' });
+  expect(said('Ekran kontrolünü durdur')).toEqual({ action: 'screenstop' });
+  expect(said('Ekran görevi: LAB yaz | Merhaba', true)).toBeNull();
+  expect(parseTaskPlan('Ekran görevi: LAB yaz | Merhaba ve dünya')).toBeNull();
+});
