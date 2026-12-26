@@ -11,6 +11,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import android.provider.DocumentsContract
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -27,6 +30,8 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -144,6 +149,9 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     private var engine: Engine? = null
     private var onGpu = false
     @Volatile private var checking = false
+    /** "exporting" or "importing" while the model file is being copied. */
+    @Volatile private var transfer: String? = null
+    @Volatile private var transferred = 0L
 
     /**
      * The graphics chip is faster, but a bad driver can crash the whole app. Each risky step
@@ -233,6 +241,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     fun gemmaget(invoke: Invoke) {
         val args = invoke.parseArgs(GemmaDownloadArgs::class.java)
         if (checking) return invoke.reject("Model verification is in progress.")
+        if (transfer != null) return invoke.reject("Model kopyalanıyor, bitmesini bekleyin.")
         if (model.exists()) return invoke.resolve()
         val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("This phone has no storage for it")
         downloads.remove(prefs.getLong(ID, -1))
@@ -257,7 +266,9 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         out.put("lowMemory", ram < 5_500_000_000) // phones sold as "6 GB" report a little less
         out.put("done", 0)
         out.put("allowMetered", prefs.getBoolean("allow_metered", false))
+        if (transfer != null) out.put("done", transferred.toDouble() / SIZE)
         out.put("state", when {
+            transfer != null -> transfer
             model.exists() -> "ready"
             checking -> "checking"
             else -> downloads.query(DownloadManager.Query().setFilterById(prefs.getLong(ID, -1))).use { q ->
@@ -302,6 +313,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun gemmadelete(invoke: Invoke) {
+        if (transfer != null) return invoke.reject("Model kopyalanıyor, bitmesini bekleyin.")
         work.execute {
             synchronized(lock) {
                 engine?.close()
@@ -313,6 +325,105 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             }
             invoke.resolve()
         }
+    }
+
+    // ------------------------------------------- keeping the model across installs
+    // Android's own file picker (Storage Access Framework): no storage permission, you choose the file.
+
+    @Command
+    fun gemmaexport(invoke: Invoke) {
+        if (!model.exists()) return invoke.reject("Telefonda dışa aktarılacak model yok.")
+        if (transfer != null || checking) return invoke.reject("Başka bir model işlemi sürüyor.")
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/octet-stream")
+            .putExtra(Intent.EXTRA_TITLE, "gemma.litertlm")
+        startActivityForResult(invoke, intent, "exportPicked")
+    }
+
+    @ActivityCallback
+    fun exportPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) return invoke.reject("Dışa aktarma iptal edildi.")
+        if (!begin("exporting")) return invoke.reject("Başka bir model işlemi sürüyor.")
+        work.execute {
+            var ok = false
+            try {
+                val out = activity.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException()
+                val hash = model.inputStream().use { input -> out.use { copy(input, it) } }
+                ok = hash == SHA256
+            } catch (e: Exception) {
+                Log.w("Ultron", "Gemma export", e)
+            } finally {
+                transfer = null
+            }
+            if (ok) return@execute invoke.resolve()
+            try { DocumentsContract.deleteDocument(activity.contentResolver, uri) } catch (_: Exception) {}
+            invoke.reject("Model dışa aktarılamadı. Boş alanı kontrol edip yeniden deneyin.")
+        }
+    }
+
+    @Command
+    fun gemmaimport(invoke: Invoke) {
+        if (model.exists()) return invoke.reject("Model zaten yüklü.")
+        if (transfer != null || checking) return invoke.reject("Başka bir model işlemi sürüyor.")
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        startActivityForResult(invoke, intent, "importPicked")
+    }
+
+    /** The picked file is copied in, and kept only if it is exactly the published model. */
+    @ActivityCallback
+    fun importPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) return invoke.reject("İçe aktarma iptal edildi.")
+        val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("Telefonda depolama alanı bulunamadı.")
+        if (dir.usableSpace < SIZE + 500_000_000) return invoke.reject("İçe aktarma için 3 GB boş alan gerekiyor.")
+        if (!begin("importing")) return invoke.reject("Başka bir model işlemi sürüyor.")
+        work.execute {
+            val part = File(dir, "gemma-import.part")
+            var problem: String? = "Dosya okunamadı."
+            try {
+                val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException()
+                val hash = input.use { from -> part.outputStream().use { copy(from, it) } }
+                problem = when {
+                    part.length() != SIZE || hash != SHA256 -> "Bu dosya doğrulanamadı: beklenen Gemma modeli değil veya bozuk."
+                    !part.renameTo(model) -> "Model kaydedilemedi."
+                    else -> null
+                }
+                if (problem == null) {
+                    downloads.remove(prefs.getLong(ID, -1))
+                    prefs.edit().remove(FAILED).remove(GPU_STRIKES).commit()
+                }
+            } catch (e: Exception) {
+                Log.w("Ultron", "Gemma import", e)
+            } finally {
+                part.delete()
+                transfer = null
+            }
+            if (problem == null) invoke.resolve() else invoke.reject(problem)
+        }
+    }
+
+    private fun begin(kind: String): Boolean = synchronized(prefs) {
+        if (transfer != null || checking) return false
+        transferred = 0
+        transfer = kind
+        true
+    }
+
+    /** Copies and returns the SHA-256 of what was copied. */
+    private fun copy(from: InputStream, to: OutputStream): String {
+        val sha = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(1 shl 20)
+        while (true) {
+            val n = from.read(buf)
+            if (n < 0) break
+            to.write(buf, 0, n)
+            sha.update(buf, 0, n)
+            transferred += n
+        }
+        to.flush()
+        return sha.digest().joinToString("") { "%02x".format(it) }
     }
 
     // ------------------------------------------------------- getting a key

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, KeyRound, Monitor, Smartphone, X } from 'lucide-react';
-import { cloudNames, copyPcKeys, errorText, forgetPaidPcKeys, FREE, gemmaDelete, gemmaGet, gemmaState, keyOwner, openKeyPage, pasteKey, pcKeys, tryKey, type GemmaState, type Paid, type Provider } from '../lib/brain';
+import { cloudNames, copyPcKeys, errorText, forgetPaidPcKeys, FREE, gemmaDelete, gemmaExport, gemmaGet, gemmaImport, gemmaState, keyOwner, openKeyPage, pasteKey, pcKeys, tryKey, type GemmaState, type Paid, type Provider } from '../lib/brain';
 import type { PhoneLink } from '../lib/phone';
 
 export type SetupStep = 'start' | 'key' | 'gemma';
@@ -193,6 +193,11 @@ function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: Ge
     catch (e) { setNote(errorText(e)); }
     finally { setBusy(false); }
   };
+  const move = async (run: () => Promise<void>, done: string) => {
+    setNote('');
+    try { await run(); setNote(done); }
+    catch (e) { setNote(errorText(e)); }
+  };
   return (
     <>
       <h2>Telefonda Gemma</h2>
@@ -203,6 +208,13 @@ function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: Ge
           {s === 'failed' && !note && <p role="status">The download didn’t finish. Try again.</p>}
           <button className="jv-reset jv-go" disabled={busy} onClick={() => void get(false)}>Wi-Fi ile indir (2,5 GB)</button>
           <button className="jv-reset" disabled={busy} onClick={() => setConfirmMobile(true)}>Mobil veri ile indir (2,5 GB)</button>
+          <button className="jv-reset" disabled={busy} onClick={() => void move(gemmaImport, 'Model içe aktarıldı ve doğrulandı.')}>Model dosyasından içe aktar</button>
+        </>
+      )}
+      {(s === 'exporting' || s === 'importing') && (
+        <>
+          <progress max={100} value={pct} aria-label="Model kopyalama" />
+          <p role="status">{s === 'exporting' ? 'Model dışa aktarılıyor' : 'Model içe aktarılıyor'} (%{pct}). Uygulamayı kapatmayın.</p>
         </>
       )}
       {(s === 'loading' || s === 'waiting' || s === 'checking') && (
@@ -228,9 +240,10 @@ function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: Ge
             <span><b>Always use Gemma first</b><small>Off: Gemma steps in when there is no internet or no key.</small></span>
           </label>
           <button className="jv-reset jv-go" onClick={onDone}>Done</button>
+          <button className="jv-reset" onClick={() => void move(gemmaExport, 'Model dışa aktarıldı ve doğrulandı.')}>Modeli yedekle (dışa aktar)</button>
         </>
       )}
-      {s !== 'none' && s !== 'checking' && (
+      {s !== 'none' && s !== 'checking' && s !== 'exporting' && s !== 'importing' && (
         <button className="jv-reset" onClick={() => void gemmaDelete()}>{s === 'ready' ? 'Remove it (frees 2.5 GB)' : 'Cancel'}</button>
       )}
       <p role="alert">{note}</p>

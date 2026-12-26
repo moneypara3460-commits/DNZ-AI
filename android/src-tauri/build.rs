@@ -19,6 +19,8 @@ fn main() {
                     "gemmaget",
                     "gemmastatus",
                     "gemmadelete",
+                    "gemmaexport",
+                    "gemmaimport",
                     "open",
                     "paste",
                     "vaultget",

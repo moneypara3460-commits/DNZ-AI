@@ -49,5 +49,15 @@ class SafeBaseline(unittest.TestCase):
         self.assertIn("!it.isNetworkConnectionRequired", voice)
         self.assertIn("t.setVoice(turkish)", voice)
 
+    def test_model_transfer_is_verified(self):
+        source = (MAIN / "java/com/ultron/phone/BrainPlugin.kt").read_text()
+        build = (ROOT / "android/src-tauri/build.rs").read_text()
+        for command in ("gemmaexport", "gemmaimport"):
+            self.assertIn(f"fun {command}(", source)
+            self.assertIn(f'"{command}"', build)
+        self.assertIn("part.length() != SIZE || hash != SHA256", source)
+        self.assertIn("ok = hash == SHA256", source)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -92,7 +92,9 @@ jobs:
           npm run build:tauri
       - name: Build ARM64 test APK
         working-directory: android
-        run: ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64
+        run: |
+          # Every build gets a higher versionCode, so Android always treats it as an update.
+          ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64 --config "{\"bundle\":{\"android\":{\"versionCode\":$((1000100 + GITHUB_RUN_NUMBER))}}}"
       - name: Required persistent test signing
         shell: bash
         env:
