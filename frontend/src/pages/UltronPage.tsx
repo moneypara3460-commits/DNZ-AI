@@ -18,9 +18,12 @@ import { LinkQr, PhoneLinkSettings, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
-import { parseCommand, runCommand } from '../lib/commands';
+import { executeTaskPlan, parseTaskPlan, parseCommand, runCommand, type TaskPlan } from '../lib/commands';
+import { describeModelPlan, isPlanApproval, isPlanCancel, modelPlanRequest, proposeLocalPlan } from '../lib/task-planner';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
+import { analyzeSelectedScreen } from '../lib/screen-analysis';
+import { answerFromMemory, localMemoryCommand, memoryQuestion } from '../lib/local-memory';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
@@ -67,7 +70,7 @@ const KOKORO_VOICES = [
 type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'tr-TR';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -139,9 +142,15 @@ function loadSettings(): Settings {
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    if (onPhone() && saved.dnzTurkishDefault !== 1) {
+      saved.lang = 'tr-TR';
+      if (!saved.callMe || saved.callMe === 'sir') saved.callMe = '';
+      saved.dnzTurkishDefault = 1;
+      localStorage.setItem('ultron.settings', JSON.stringify(saved));
+    }
     return { ...DEFAULTS, ...saved };
   } catch {
-    return DEFAULTS;
+    return onPhone() ? { ...DEFAULTS, lang: 'tr-TR', callMe: '' } : DEFAULTS;
   }
 }
 
@@ -152,13 +161,16 @@ function systemPrompt(s: Settings, brief = false): string {
       ? 'Reply in one to three short spoken sentences.'
       : 'Reply thoroughly but conversationally, in short spoken sentences.';
   const language =
-    s.lang === 'pt-BR'
+    s.lang === 'tr-TR'
+      ? 'Doğal, akıcı Türkiye Türkçesiyle cevap ver. İngilizce hitaplar ve çeviri kokan ifadeler kullanma. Günlük, anlaşılır cümleler kur.'
+      : s.lang === 'pt-BR'
       ? 'Always reply in Brazilian Portuguese, whatever language the request is in. Address the user as "senhor".'
       : s.lang === 'hi-IN'
       ? 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).'
       : // Hindi in Latin letters ("haan sir") goes to the English voice and comes out mangled.
         'Reply in English. If the user speaks Hindi or Hinglish, reply in simple Hindi written in Devanagari script ' +
         '(keep English tech words in Latin letters). Never write Hindi words in Latin letters: the voice cannot say them.';
+  if (s.lang === 'tr-TR') return `Sen DNZ AI adlı kişisel yapay zekâ asistanısın. ${language} ${s.replyStyle === 'short' ? 'Bir ila üç kısa cümle kur.' : 'Gerektiğinde ayrıntılı anlat.'} Bilmediğin şeyleri uydurma. Modelin sorulursa kullandığın altyapıyı dürüstçe açıkla. Sesli okumaya uygun düz metin kullan. ${s.callMe ? `Kullanıcıya ara sıra ${s.callMe} diye hitap et.` : ''}`;
   if (brief)
     return (
       'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
@@ -547,6 +559,7 @@ export function UltronPage() {
   const vadRef = useRef({ floor: 0.01, aboveSince: 0, belowSince: 0, speech: false, speechStart: 0, recStart: 0 });
 
   const abortRef = useRef<AbortController | null>(null);
+  const pendingModelPlan = useRef<{ plan: TaskPlan; expires: number } | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const historyRef = useRef<Array<{ role: string; content: string }>>([]);
   const replyRef = useRef(''); // the reply so far, kept if a new question cuts it off
@@ -910,7 +923,9 @@ export function UltronPage() {
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = /[\u0900-\u097f]/.test(text);
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang).catch(() => undefined).then(resolve);
+        if (onPhone()) return void speakNative(text, hindi && s.lang !== 'tr-TR' ? 'hi-IN' : s.lang).catch((e) => {
+          setLog((l) => [...l, { role: 'system', text: `Seslendirme: ${(e as Error)?.message ?? e}` }]);
+        }).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
         const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
@@ -923,6 +938,7 @@ export function UltronPage() {
   );
 
   const interrupt = useCallback(() => {
+    pendingModelPlan.current = null;
     runIdRef.current++;
     orbRef.current.tools = 0;
     orbRef.current.effort = 'easy';
@@ -952,6 +968,48 @@ export function UltronPage() {
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
 
+      // A local model may propose a plan, but only an exact typed approval on the next turn executes it.
+      const reviewedPlan = pendingModelPlan.current;
+      pendingModelPlan.current = null;
+      const request = onPhone() && !isSynced() && s.lang === 'tr-TR' ? modelPlanRequest(text) : null;
+      if (onPhone() && (request !== null || isPlanApproval(text) || isPlanCancel(text))) {
+        let result: string;
+        if (isPlanCancel(text)) result = 'Plan iptal edildi. Hiçbir yeni işlem yapılmadı.';
+        else if (isPlanApproval(text)) {
+          if (spoken || !reviewedPlan || reviewedPlan.expires < Date.now() || isSynced() || s.lang !== 'tr-TR')
+            result = 'Geçerli plan yok veya yazılı onay gerekli. Hiçbir işlem yapılmadı.';
+          else result = await executeTaskPlan(reviewedPlan.plan, abort.signal);
+        } else {
+          setLocal(true);
+          const proposed = await proposeLocalPlan(request!, abort.signal).catch(() => null);
+          if (runId !== runIdRef.current || abort.signal.aborted) return;
+          if (proposed) {
+            pendingModelPlan.current = { plan: proposed, expires: Date.now() + 90000 };
+            result = 'Önerilen görev planı (henüz uygulanmadı):\n' + describeModelPlan(proposed) +
+              '\nOnaylamak için 90 saniye içinde planı onayla yaz. İptal etmek için planı iptal et yaz.';
+          } else result = 'Gemma güvenli bir görev planı oluşturamadı. Hiçbir işlem yapılmadı. Açık komutları tek tek deneyebilirsin.';
+        }
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        say({ role: 'ultron', text: result });
+        // Do not speak model plans or listen automatically: confirmation must be typed by the user.
+        abortRef.current = null;
+        phoneEarsRef.current = false;
+        stopNative();
+        return go('idle');
+      }
+
+      if (onPhone() && !isSynced() && s.lang === 'tr-TR') {
+        const question = memoryQuestion(text);
+        const memo = question !== null ? await answerFromMemory(question, abort.signal) : await localMemoryCommand(text, undefined, !spoken);
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        if (memo !== null) {
+          if (memo) say({ role: 'ultron', text: memo });
+          abortRef.current = null;
+          phoneEarsRef.current = false;
+          stopNative();
+          return go('idle');
+        }
+      }
       const view = onPhone() ? cameraCommand(text, camRef.current) : null;
       if (view) {
         setVision(view !== 'off');
@@ -964,13 +1022,23 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
-      const command = onPhone() ? parseCommand(text, isSynced()) : null;
-      const did = (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
+      const plan = onPhone() && s.lang === 'tr-TR' ? parseTaskPlan(text, isSynced()) : null;
+      const command = onPhone() && !plan ? parseCommand(text, isSynced()) : null;
+      const did = plan ? await executeTaskPlan(plan, abort.signal) : ((onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command, s.lang))));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });
         go('speaking');
         await playBrowser(did, runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      }
+      if (command && s.lang === 'tr-TR') {
+        const failure = 'Bu komutu telefon şu anda gerçekleştiremedi. İşlem tamamlanmadı.';
+        say({ role: 'ultron', text: failure });
+        go('speaking');
+        await playBrowser(failure, runId);
         if (runId !== runIdRef.current) return;
         abortRef.current = null;
         return resume();
@@ -1394,9 +1462,31 @@ export function UltronPage() {
   }, [interrupt, resume, startMic, stopMic]);
 
   const ask = (t: string) => {
+    const approved = isPlanApproval(t) ? pendingModelPlan.current : null;
     interrupt();
+    if (approved) pendingModelPlan.current = approved;
     void stopRecorder();
     void respond(t);
+  };
+  const askScreen = async (question: string) => {
+    if (!onPhone() || isSynced()) return;
+    interrupt();
+    phoneEarsRef.current = false;
+    stopNative();
+    setVision(false);
+    const runId = ++runIdRef.current;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    setLocal(true);
+    setSheet('chat');
+    say({ role: 'user', text: 'Seçilen ekran görüntüsünü cihazda analiz et. ' + question.trim().slice(0, 400) });
+    say({ role: 'system', text: 'Yalnızca paylaşmak istediğin görüntüyü seç. Hassas bilgileri önce kırp. Görsel buluta gönderilmez.' });
+    go('thinking');
+    const result = await analyzeSelectedScreen(question, abort.signal).catch(() => 'Görsel analizi başarısız.');
+    if (runId !== runIdRef.current || abort.signal.aborted) return;
+    if (result) say({ role: 'ultron', text: result });
+    abortRef.current = null;
+    go('idle');
   };
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1722,6 +1812,8 @@ export function UltronPage() {
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
+          onScreen={askScreen}
+          turkish={settings.lang === 'tr-TR'}
           orb={<canvas key={settings.orb} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (
@@ -2230,6 +2322,7 @@ export function UltronPage() {
             <label>
               Language you speak
               <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
+                <option value="tr-TR">Türkçe (Türkiye)</option>
                 <option value="en-IN">English (India)</option>
                 <option value="en-GB">English (UK)</option>
                 <option value="en-US">English (US)</option>

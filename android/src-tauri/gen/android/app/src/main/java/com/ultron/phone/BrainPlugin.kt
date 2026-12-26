@@ -6,11 +6,16 @@ import android.app.DownloadManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import android.provider.DocumentsContract
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -26,7 +31,10 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -50,6 +58,11 @@ class CloudArgs {
 class Turn {
     var role: String = ""
     var text: String = ""
+}
+
+@InvokeArg
+class GemmaDownloadArgs {
+    var allowMetered: Boolean = false
 }
 
 @InvokeArg
@@ -139,6 +152,9 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     private var engine: Engine? = null
     private var onGpu = false
     @Volatile private var checking = false
+    /** "exporting" or "importing" while the model file is being copied. */
+    @Volatile private var transfer: String? = null
+    @Volatile private var transferred = 0L
 
     /**
      * The graphics chip is faster, but a bad driver can crash the whole app. Each risky step
@@ -226,15 +242,20 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun gemmaget(invoke: Invoke) {
+        val args = invoke.parseArgs(GemmaDownloadArgs::class.java)
+        if (checking) return invoke.reject("Model verification is in progress.")
+        if (transfer != null) return invoke.reject("Model kopyalanıyor, bitmesini bekleyin.")
+        if (model.exists()) return invoke.resolve()
         val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("This phone has no storage for it")
         downloads.remove(prefs.getLong(ID, -1))
         clearParts()
         if (dir.usableSpace < SIZE + 500_000_000) return invoke.reject("Gemma needs 3 GB of free space. Clear some and try again.")
         val r = DownloadManager.Request(Uri.parse(MODEL_URL))
-            .setTitle("Gemma for Ultron")
+            .setTitle("Gemma for DNZ AI")
             .setDestinationInExternalFilesDir(activity, null, "gemma.part")
-            .setAllowedOverMetered(false) // 2.5 GB: not on mobile data
-        prefs.edit().putLong(ID, downloads.enqueue(r)).remove(GPU_STRIKES).remove(FAILED).commit()
+            .setAllowedOverMetered(args.allowMetered) // Only after explicit user consent.
+            .setAllowedOverRoaming(false)
+        prefs.edit().putLong(ID, downloads.enqueue(r)).putBoolean("allow_metered", args.allowMetered).remove(GPU_STRIKES).remove(FAILED).commit()
         invoke.resolve()
     }
 
@@ -247,7 +268,10 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }.totalMem
         out.put("lowMemory", ram < 5_500_000_000) // phones sold as "6 GB" report a little less
         out.put("done", 0)
+        out.put("allowMetered", prefs.getBoolean("allow_metered", false))
+        if (transfer != null) out.put("done", transferred.toDouble() / SIZE)
         out.put("state", when {
+            transfer != null -> transfer
             model.exists() -> "ready"
             checking -> "checking"
             else -> downloads.query(DownloadManager.Query().setFilterById(prefs.getLong(ID, -1))).use { q ->
@@ -292,6 +316,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun gemmadelete(invoke: Invoke) {
+        if (transfer != null) return invoke.reject("Model kopyalanıyor, bitmesini bekleyin.")
         work.execute {
             synchronized(lock) {
                 engine?.close()
@@ -303,6 +328,105 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             }
             invoke.resolve()
         }
+    }
+
+    // ------------------------------------------- keeping the model across installs
+    // Android's own file picker (Storage Access Framework): no storage permission, you choose the file.
+
+    @Command
+    fun gemmaexport(invoke: Invoke) {
+        if (!model.exists()) return invoke.reject("Telefonda dışa aktarılacak model yok.")
+        if (transfer != null || checking) return invoke.reject("Başka bir model işlemi sürüyor.")
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/octet-stream")
+            .putExtra(Intent.EXTRA_TITLE, "gemma.litertlm")
+        startActivityForResult(invoke, intent, "exportPicked")
+    }
+
+    @ActivityCallback
+    fun exportPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) return invoke.reject("Dışa aktarma iptal edildi.")
+        if (!begin("exporting")) return invoke.reject("Başka bir model işlemi sürüyor.")
+        work.execute {
+            var ok = false
+            try {
+                val out = activity.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException()
+                val hash = model.inputStream().use { input -> out.use { copy(input, it) } }
+                ok = hash == SHA256
+            } catch (e: Exception) {
+                Log.w("Ultron", "Gemma export", e)
+            } finally {
+                transfer = null
+            }
+            if (ok) return@execute invoke.resolve()
+            try { DocumentsContract.deleteDocument(activity.contentResolver, uri) } catch (_: Exception) {}
+            invoke.reject("Model dışa aktarılamadı. Boş alanı kontrol edip yeniden deneyin.")
+        }
+    }
+
+    @Command
+    fun gemmaimport(invoke: Invoke) {
+        if (model.exists()) return invoke.reject("Model zaten yüklü.")
+        if (transfer != null || checking) return invoke.reject("Başka bir model işlemi sürüyor.")
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        startActivityForResult(invoke, intent, "importPicked")
+    }
+
+    /** The picked file is copied in, and kept only if it is exactly the published model. */
+    @ActivityCallback
+    fun importPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) return invoke.reject("İçe aktarma iptal edildi.")
+        val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("Telefonda depolama alanı bulunamadı.")
+        if (dir.usableSpace < SIZE + 500_000_000) return invoke.reject("İçe aktarma için 3 GB boş alan gerekiyor.")
+        if (!begin("importing")) return invoke.reject("Başka bir model işlemi sürüyor.")
+        work.execute {
+            val part = File(dir, "gemma-import.part")
+            var problem: String? = "Dosya okunamadı."
+            try {
+                val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException()
+                val hash = input.use { from -> part.outputStream().use { copy(from, it) } }
+                problem = when {
+                    part.length() != SIZE || hash != SHA256 -> "Bu dosya doğrulanamadı: beklenen Gemma modeli değil veya bozuk."
+                    !part.renameTo(model) -> "Model kaydedilemedi."
+                    else -> null
+                }
+                if (problem == null) {
+                    downloads.remove(prefs.getLong(ID, -1))
+                    prefs.edit().remove(FAILED).remove(GPU_STRIKES).commit()
+                }
+            } catch (e: Exception) {
+                Log.w("Ultron", "Gemma import", e)
+            } finally {
+                part.delete()
+                transfer = null
+            }
+            if (problem == null) invoke.resolve() else invoke.reject(problem)
+        }
+    }
+
+    private fun begin(kind: String): Boolean = synchronized(prefs) {
+        if (transfer != null || checking) return false
+        transferred = 0
+        transfer = kind
+        true
+    }
+
+    /** Copies and returns the SHA-256 of what was copied. */
+    private fun copy(from: InputStream, to: OutputStream): String {
+        val sha = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(1 shl 20)
+        while (true) {
+            val n = from.read(buf)
+            if (n < 0) break
+            to.write(buf, 0, n)
+            sha.update(buf, 0, n)
+            transferred += n
+        }
+        to.flush()
+        return sha.digest().joinToString("") { "%02x".format(it) }
     }
 
     // ------------------------------------------------------- getting a key
@@ -325,6 +449,45 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             val out = JSObject()
             out.put("text", clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString() ?: "")
             invoke.resolve(out)
+        }
+    }
+
+    // One user-selected image only. No storage permission and no persistent image cache.
+    @Command
+    fun screenpick(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        startActivityForResult(invoke, intent, "screenPicked")
+    }
+
+    @ActivityCallback
+    fun screenPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != "content") return invoke.reject("Görsel seçilmedi.")
+        work.execute {
+            try {
+                val bytes = activity.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(65536)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        if (out.size() + n > 12 * 1024 * 1024) throw IllegalArgumentException()
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalArgumentException()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) throw IllegalArgumentException()
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+                val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw IllegalArgumentException()
+                try {
+                    val out = ByteArrayOutputStream()
+                    if (!image.compress(Bitmap.CompressFormat.JPEG, 88, out) || out.size() > 3_000_000) throw IllegalArgumentException()
+                    invoke.resolve(JSObject().apply { put("image", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)) })
+                } finally { image.recycle() }
+            } catch (_: Exception) { invoke.reject("Görsel okunamadı veya çok büyük.") }
         }
     }
 
@@ -395,6 +558,53 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                     Log.w("Ultron", "Vault write", e)
                     invoke.reject(e.javaClass.simpleName)
                 }
+            }
+        }
+    }
+
+    // Encrypted user notes live apart from the API key vault.
+    private val memoryPrefs by lazy { activity.getSharedPreferences("dnz_private_memory", Context.MODE_PRIVATE) }
+
+    @Command
+    fun memoryget(invoke: Invoke) {
+        work.execute {
+            synchronized(vaultLock) {
+                try {
+                    val iv = memoryPrefs.getString(VAULT_IV, null)
+                    val ct = memoryPrefs.getString(VAULT_CT, null)
+                    val data = if (iv == null && ct == null) "[]" else {
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, Base64.decode(iv ?: throw IllegalStateException(), Base64.NO_WRAP)))
+                        String(cipher.doFinal(Base64.decode(ct ?: throw IllegalStateException(), Base64.NO_WRAP)), Charsets.UTF_8)
+                    }
+                    invoke.resolve(JSObject().apply { put("data", data) })
+                } catch (_: Exception) { invoke.reject("Hafıza okunamadı.") }
+            }
+        }
+    }
+
+    @Command
+    fun memoryset(invoke: Invoke) {
+        val data = invoke.parseArgs(VaultArgs::class.java).data
+        if (data.length > 22000) return invoke.reject("Hafıza sınırı aşıldı.")
+        work.execute {
+            synchronized(vaultLock) {
+                try {
+                    val items = org.json.JSONArray(data)
+                    if (items.length() > 50 || (0 until items.length()).any { items.get(it) !is String || items.getString(it).length !in 3..200 })
+                        throw IllegalArgumentException()
+                    val editor = memoryPrefs.edit()
+                    if (items.length() == 0) editor.clear()
+                    else {
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.ENCRYPT_MODE, vaultKey())
+                        val ct = cipher.doFinal(data.toByteArray(Charsets.UTF_8))
+                        editor.putString(VAULT_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                            .putString(VAULT_CT, Base64.encodeToString(ct, Base64.NO_WRAP))
+                    }
+                    if (!editor.commit()) throw IllegalStateException()
+                    invoke.resolve()
+                } catch (_: Exception) { invoke.reject("Hafıza yazılamadı.") }
             }
         }
     }

@@ -1,4 +1,4 @@
-# Open Ultron for Android
+# DNZ AI for Android (development fork)
 
 The Ultron HUD on your phone. It runs in two modes and switches by itself:
 
@@ -68,24 +68,13 @@ The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "wh
 - What you asked it to remember stays on the phone and is given to your AI with each question. Passwords, codes
   and card numbers are never kept.
 
-## Pilot (Android 11 or newer)
+## Pilot
 
-Tap the crosshair and say what to do: "open Clock and set an alarm for 7". Ultron reads the
-names of the buttons on the screen, asks your AI for the next step, and taps, types or scrolls.
-
-- Off until you allow **Ultron Pilot** in Android's Accessibility settings. It switches itself off
-  after 5 quiet minutes, and stops when the phone locks.
-- The words on the screen go to the AI you chose. Card numbers and one-time codes are hidden first.
-- It asks on its own bar before sending, buying, deleting, installing and similar taps. It never
-  types into password boxes, and refuses banking, payment, wallet and password apps.
-- **STOP** on the bar stops it at once.
-- It is a helper, not a promise: it can tap the wrong thing. Watch it work.
-
-It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT): see [CREDITS.md](CREDITS.md).
+Disabled in this fork's Android security baseline: no accessibility service registration or callable Pilot commands. Native instant commands and voice remain available in principle; build and runtime testing are required. Do not install upstream APKs as DNZ AI. Do not disable Play Protect. Original upstream credits remain in [CREDITS.md](CREDITS.md).
 
 ## Build
 
-Needs JDK 17, the Android SDK (platform 35, NDK 27) and Rust's Android targets.
+DNZ AI CI uses JDK 21, Android SDK platform 36, Build Tools 36.0.0, NDK 27.2.12479018 and Rust's aarch64-linux-android target. AGP 9.3.1, Kotlin 2.4.21 and Gradle 9.6.1 are retained. These versions are pinned in Gradle and the CI workflow. The APK is debug-signed for testing only, not a production release.
 
 ```
 cd frontend && npm run build:tauri
@@ -93,3 +82,34 @@ cd ../android && ../frontend/node_modules/.bin/tauri android build --apk --debug
 ```
 
 The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`.
+
+### Metered network downloads (DNZ AI)
+
+Wi-Fi is the default. The setup screen offers an explicit confirmation for approximately 2.5 GB of metered mobile data, including when the Wi-Fi-only request is waiting. Switching restarts a partial download. Roaming is disabled. Android DownloadManager or carrier limits can still delay the transfer. The pinned model URL and SHA-256 verification are unchanged.
+
+## DNZ Phone Control V1
+
+Turkish whole-sentence commands use existing Android intents and native APIs: open an installed app, flashlight, media volume, battery, timer/alarm requests, dial screen, and web search. Calls require the user's final dial action. No arbitrary screen reading, tapping, messaging, banking or background control. Actual outcomes require device testing. Unsupported or failed Turkish native requests do not fall back to a fabricated AI success.
+
+## Persistent test APK signing
+
+CI requires an owner-controlled key through all five repository Actions secrets: DNZ_KEYSTORE_B64, DNZ_KEYSTORE_PASSWORD, DNZ_KEY_ALIAS, DNZ_KEY_PASSWORD, DNZ_CERT_SHA256 (certificate SHA-256). Generate a dedicated key locally, keep a protected offline backup, and enter secrets only through repository Settings > Secrets and variables > Actions. Never commit the keystore or passwords. Missing secrets, partial configuration or fingerprint mismatch fails the build; no temporary-signed artifact is published. This is still a debug test APK, not a production release; signing alone does not guarantee Play Protect acceptance. A different key cannot update an already-installed APK. Do not delete the old application until model/data migration is planned.
+
+## DNZ Task Engine (first bounded implementation)
+
+Explicit Turkish multi-command requests are validated in full before execution, limited to six native commands, executed in the stated order and stopped on a failed native result or cancellation. Only one Android activity handoff is allowed and it must be last. Example: "Feneri kapat, sesi yüzde 50 yap ve Instagram'ı aç." App matching uses the installed launcher list with normalized Turkish labels and conservative suffix handling, including calculator aliases. No arbitrary cross-app actions, model-generated execution, accessibility service, or new dangerous permissions. Android handoff means request accepted, not guaranteed downstream completion. Real device verification is pending.
+
+## Local Gemma task proposal (experimental, opt-in)
+
+In standalone Turkish Android mode, type "Görev planla: Biraz ışık lazım ve sesi yarıya indir". Gemma runs only locally and proposes a strict JSON list of at most six supported native commands. Nothing executes until the user reviews the displayed plan and types "planı onayla" within 90 seconds. A new request, cancel or interruption discards the pending plan. No arbitrary intents, calls, messages, accessibility, screen taps, credentials, network lookup or cloud fallback in the planner. The model may fail to produce valid JSON; use direct commands then. Device tests are required.
+
+## Local screenshot analysis
+
+Standalone top image button opens Android document picker. Optionally type a question first. A selected image is resized in memory, analyzed only by installed Gemma and not sent to cloud or executed as instructions. No background recording, automatic taps or persistent image cache. Crop sensitive information first. Device testing is pending.
+
+
+## Private Turkish memory and app handoffs
+
+Use `Hatırla: Kahveyi sade severim`, `Hafızamı göster`, `Hafızadan sil: Kahveyi sade severim`, `Tüm hafızamı sil` (delete commands typed), `Hafızamdan cevapla: Ne severim?`. Notes use separate Android Keystore AES-GCM storage and a local-only explicit answer path, no cloud fallback or shared model history. Upstream English memory is separate. Do not save secrets; common sensitive patterns are rejected. Device tests pending.
+
+Use `Haritalarda Taksim ara`, `SMS taslağı: 05551234567 | Merhaba`, `Paylaşım taslağı: Merhaba`. Android opens the corresponding activity or system chooser. The user reviews and sends, no automatic message sending or extra permissions. No arbitrary cross-app taps.

@@ -33,13 +33,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 @InvokeArg
 class ListenArgs {
-    var lang: String = "en-US"
+    var lang: String = "tr-TR"
 }
 
 @InvokeArg
 class SpeakArgs {
     var text: String = ""
-    var lang: String = "en-US"
+    var lang: String = "tr-TR"
 }
 
 @InvokeArg
@@ -74,7 +74,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 override fun onStart(id: String) {}
                 override fun onDone(id: String) { speaking.remove(id)?.resolve() }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String) { speaking.remove(id)?.resolve() }
+                override fun onError(id: String) { speaking.remove(id)?.reject("Seslendirme başarısız oldu") }
                 override fun onStop(id: String, interrupted: Boolean) { speaking.remove(id)?.resolve() }
             })
         }
@@ -182,10 +182,30 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("Text-to-speech is not ready")
             return
         }
-        t.language = Locale.forLanguageTag(args.lang)
-        val id = UUID.randomUUID().toString()
-        speaking[id] = invoke
-        t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id)
+        activity.runOnUiThread {
+            val locale = Locale.forLanguageTag(args.lang)
+            val available = t.setLanguage(locale)
+            if (available < TextToSpeech.LANG_AVAILABLE) {
+                invoke.reject(if (locale.language == "tr") "Türkçe ses paketi bulunamadı. Android metin okuma ayarlarından Türkçe sesi yükleyin." else "Requested speech language unavailable")
+                return@runOnUiThread
+            }
+            if (locale.language == "tr") {
+                val turkish = t.voices.orEmpty()
+                    .filter { it.locale.language == "tr" && !it.isNetworkConnectionRequired && "notInstalled" !in it.features.orEmpty() }
+                    .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == "TR" }.thenByDescending { it.quality }.thenBy { it.latency }.thenBy { it.name })
+                    .firstOrNull()
+                if (turkish == null || t.setVoice(turkish) != TextToSpeech.SUCCESS) {
+                    invoke.reject("Çevrimdışı Türkçe ses bulunamadı. Android metin okuma ayarlarından Türkçe ses paketini yükleyin.")
+                    return@runOnUiThread
+                }
+            }
+            t.setSpeechRate(if (locale.language == "tr") 0.95f else 1.0f)
+            val id = UUID.randomUUID().toString()
+            speaking[id] = invoke
+            if (t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.ERROR) {
+                speaking.remove(id)?.reject("Seslendirme başlatılamadı")
+            }
+        }
     }
 
     @Command

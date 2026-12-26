@@ -19,10 +19,15 @@ fn main() {
                     "gemmaget",
                     "gemmastatus",
                     "gemmadelete",
+                    "gemmaexport",
+                    "gemmaimport",
                     "open",
                     "paste",
                     "vaultget",
                     "vaultset",
+                    "screenpick",
+                    "memoryget",
+                    "memoryset",
                 ]),
             )
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt"]))

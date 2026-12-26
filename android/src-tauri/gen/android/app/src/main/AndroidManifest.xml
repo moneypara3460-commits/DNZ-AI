@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Ultron's ears (VoicePlugin.kt): asked for the first time you tap the core. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
@@ -42,15 +43,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Pilot: off until you switch it on in Android's Accessibility settings. Only Android can start it. -->
-        <service
-            android:name=".PilotService"
-            android:exported="false"
-            android:label="@string/pilot_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/pilot" />
-        </service>
+        <!-- DNZ AI: no accessibility service is registered. -->
 
         <!-- Gemma on the phone's graphics chip, where there is one. -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />

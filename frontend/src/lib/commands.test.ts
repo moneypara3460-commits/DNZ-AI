@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async (_: string, c: { text?: string }) => (c.text === 'door' ? {} : { said: 'Opening Clock.' }) }));
 
-import { nextClock, parseCommand, runCommand } from './commands';
+import { nextClock, parseCommand, runCommand, parseTaskPlan, executeTaskPlan } from './commands';
 
 const NOW = new Date(2026, 2, 1, 15, 0); // 1 March 2026, 3 pm
 const said = (s: string, linked = false) => parseCommand(s, linked, NOW);
@@ -59,4 +59,63 @@ it('hands back what the phone cannot do', async () => {
   expect(await runCommand({ action: 'open', text: 'clock' })).toBe('Opening Clock.');
   expect(await runCommand({ action: 'open', text: 'door' })).toBeNull();
   expect(await runCommand({ action: 'toofar' })).toMatch(/24 hours/);
+});
+
+// DNZ Turkish phone commands, including unsupported multi-step and invalid values.
+it.each([
+  ["YouTube'u aç", { action: 'open', text: 'YouTube' }],
+  ['Galeriyi aç', { action: 'open', text: 'Galeri' }],
+  ['Feneri aç', { action: 'torch', number: 1 }],
+  ['Şarjım ne kadar kaldı?', { action: 'battery' }],
+  ['Sesi yüzde 40 ayarla', { action: 'volume', number: 40 }],
+  ['Saat 07:30 alarm kur', { action: 'alarm', hour: 7, minute: 30, text: '' }],
+  ['10 dakika zamanlayıcı kur', { action: 'timer', number: 600 }],
+  ["Google'da CNC freze ara", { action: 'websearch', text: 'CNC freze' }],
+])('Turkish: %s', (text, want) => expect(said(text)).toEqual(want));
+it.each(['sesi yüzde 400 ayarla', 'saat 25 alarm kur', 'YouTube aç ve mesaj gönder', 'kapıyı aç'])('rejects unsupported Turkish request: %s', text => expect(said(text)).toBeNull());
+it('keeps Turkish local commands off on linked PC unless explicit', () => {
+  expect(said('Feneri aç', true)).toBeNull();
+  expect(said('Feneri aç telefonumda', true)).toEqual({ action: 'torch', number: 1 });
+});
+
+
+it('recognizes new Turkish search and volume wording', () => {
+  expect(said('Sesi yüzde 50 yap')).toEqual({ action: 'volume', number: 50 });
+  expect(said("YouTube'da müzik ara")).toEqual({ action: 'youtubesearch', text: 'müzik' });
+  expect(said('Hesap makinasını aç')).toEqual({ action: 'open', text: 'Hesap Makinesi' });
+});
+it('plans explicit bounded tasks in the user order', () => {
+  expect(parseTaskPlan("Feneri kapat, sesi yüzde 50 yap ve Instagram'ı aç")?.commands).toEqual([
+    { action: 'torch', number: 0 }, { action: 'volume', number: 50 }, { action: 'open', text: 'Instagram' },
+  ]);
+});
+it('rejects unsupported actions and early foreground handoff without executing any step', () => {
+  for (const text of ['Feneri aç ve mesaj gönder', 'Instagram aç ve feneri kapat', 'Feneri aç ve sesi yüzde 400 yap']) {
+    expect(parseTaskPlan(text)?.commands).toEqual([]);
+    expect(parseTaskPlan(text)?.error).toBeTruthy();
+  }
+  expect(parseTaskPlan('Feneri aç ve feneri kapat', true)).toBeNull();
+  expect(parseTaskPlan('Bana fizik ve kimya anlat')).toBeNull();
+});
+it('stops on native failure, preserving prior outcome and never running later commands', async () => {
+  const plan = parseTaskPlan('Feneri aç, sesi yüzde 40 yap ve Chrome aç')!;
+  const runner = vi.fn().mockResolvedValueOnce({ ok: true, said: 'Fener açıldı.' }).mockResolvedValueOnce({ ok: false, said: 'Ses değişmedi.' });
+  const result = await executeTaskPlan(plan, new AbortController().signal, runner);
+  expect(runner).toHaveBeenCalledTimes(2);
+  expect(result).toContain('Kalan adımlar çalıştırılmadı');
+  expect(result).toContain('Fener açıldı');
+});
+it('does not start another step after cancellation', async () => {
+  const controller = new AbortController();
+  const runner = vi.fn(async () => { controller.abort(); return { ok: true, said: 'Fener açıldı.' }; });
+  await executeTaskPlan(parseTaskPlan('Feneri aç ve feneri kapat')!, controller.signal, runner);
+  expect(runner).toHaveBeenCalledTimes(1);
+});
+
+
+it('supports explicit app handoffs without sending any message', () => {
+  expect(said('Haritalarda Taksim ara')).toEqual({ action: 'mapssearch', text: 'Taksim' });
+  expect(said('SMS taslağı: 05551234567 | Merhaba!')).toEqual({ action: 'smsdraft', text: '05551234567|Merhaba!' });
+  expect(said('Paylaşım taslağı: Merhaba, nasılsın?')).toEqual({ action: 'sharedraft', text: 'Merhaba, nasılsın?' });
+  expect(parseTaskPlan('SMS taslağı: 05551234567 | Merhaba, nasılsın')).toBeNull();
 });

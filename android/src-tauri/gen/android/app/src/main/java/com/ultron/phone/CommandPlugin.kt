@@ -26,6 +26,7 @@ import app.tauri.plugin.Plugin
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -34,6 +35,7 @@ import kotlin.math.roundToInt
 @InvokeArg
 class CommandArgs {
     var action: String = ""
+    var lang: String = "en-US"
     var text: String = ""
     var number: Int = -1
     var hour: Int = -1
@@ -60,7 +62,10 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         val a = invoke.parseArgs(CommandArgs::class.java)
         val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
             catch (_: SecurityException) { "Your phone didn't allow that." }
-        val answer = { text: String? -> invoke.resolve(JSObject().apply { if (text != null) put("said", text) }) }
+        val answer = { text: String? -> invoke.resolve(JSObject().apply {
+            put("ok", commandAccepted(a, text))
+            if (text != null) put("said", if (a.lang == "tr-TR") turkishResult(a, text) else text)
+        }) }
         val sound = when (a.action) { "play", "next", "previous" -> true; "pause" -> false; else -> null }
         if (said == null || sound == null || said == SILENT) return answer(said)
         // A music app may ignore the key, or none may be open: say what really happened.
@@ -127,10 +132,33 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         "louder" -> { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); "Louder." }
         "quieter" -> { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); "Quieter." }
         "volume" -> if (a.number !in 0..100) null else volume(a.number)
-        "torch" -> torch(a.number == 1)
+        "torch" -> if (a.number in 0..1) torch(a.number == 1) else null
         "battery" -> battery()
         // The dialer opens with the number: you press call.
         "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.text, null))); "Press call when you're ready." }
+        "websearch" -> if (a.text.isBlank()) null else {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(a.text.take(100))}")))
+            "Search page opened."
+        }
+        "youtubesearch" -> if (a.text.isBlank()) null else {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(a.text.take(100))}")))
+            "YouTube search page opened."
+        }
+        "mapssearch" -> if (a.text.isBlank() || a.text.length > 100) null else {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(a.text))))
+            "Map search opened."
+        }
+        "smsdraft" -> {
+            val parts = a.text.split('|', limit = 2)
+            if (parts.size != 2 || !Regex("""\+?\d{7,15}""").matches(parts[0]) || parts[1].isBlank() || parts[1].length > 300) null else {
+                go(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", parts[0], null)).putExtra("sms_body", parts[1]))
+                "SMS draft opened."
+            }
+        }
+        "sharedraft" -> if (a.text.isBlank() || a.text.length > 300) null else {
+            go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.text), "Paylaşım uygulamasını seç"))
+            "Share chooser opened."
+        }
         "playthis" -> play(a.text.take(100))
         else -> null
     }
@@ -148,19 +176,82 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+
+    /** Distinguish accepted Android requests from failures, before translating the message. */
+    private fun commandAccepted(a: CommandArgs, text: String?): Boolean {
+        if (text == null || text == "Your phone didn't allow that." ||
+            text.startsWith("Your clock app doesn't let") ||
+            text.startsWith("Nothing started playing") || text.startsWith("It's still playing")) return false
+        if (a.action == "torch") return text == "Flashlight on." || text == "Flashlight off."
+        return true
+    }
+
+    /** Translate only known actual outcomes; never invent success for a rejected command. */
+    private fun turkishResult(a: CommandArgs, said: String): String = when {
+        said == "Your phone didn't allow that." -> "Telefon bu işleme izin vermedi."
+        said.startsWith("Your clock app doesn't let") -> "Saat uygulaması bu işleme izin vermedi."
+        said == SILENT -> "Şu anda müzik çalmıyor."
+        said.startsWith("Nothing started playing") -> "Müzik başlamadı. Önce müzik uygulamasını aç."
+        said.startsWith("It's still playing") -> "Müzik hâlâ çalıyor. Uygulamasından durdurabilirsin."
+        a.action == "open" && said.startsWith("Opening ") -> "${said.removePrefix("Opening ").removeSuffix(".")} açılıyor."
+        a.action == "settings" -> "Ayarlar açılıyor."
+        a.action == "battery" -> {
+            val b = activity.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            "Pil seviyesi yüzde ${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}${if (b.isCharging) ", şarj oluyor" else ""}."
+        }
+        a.action == "torch" -> when (said) {
+            "Flashlight on." -> "Fener açıldı."
+            "Flashlight off." -> "Fener kapatıldı."
+            else -> "Fener değiştirilemedi."
+        }
+        a.action == "volume" -> if (a.number == 0) "Ses kapatıldı." else "Ses seviyesi yaklaşık yüzde ${a.number}."
+        a.action == "louder" -> "Ses artırıldı."
+        a.action == "quieter" -> "Ses azaltıldı."
+        a.action == "alarm" -> "Saat uygulamasına ${"%02d:%02d".format(a.hour, a.minute)} için alarm isteği gönderildi."
+        a.action == "timer" -> "Saat uygulamasına zamanlayıcı isteği gönderildi."
+        a.action == "call" -> "Arama ekranı açıldı. Aramayı sen başlatabilirsin."
+        a.action == "websearch" -> "Arama sayfası açılıyor."
+        a.action == "youtubesearch" -> "YouTube arama sayfası açılıyor."
+        a.action == "mapssearch" -> "Harita araması açılıyor."
+        a.action == "smsdraft" -> "SMS taslağı açılıyor. Mesajı kontrol edip gönderme işlemini sen yapmalısın."
+        a.action == "sharedraft" -> "Paylaşım ekranı açılıyor. Uygulamayı, alıcıyı ve gönderimi sen seçmelisin."
+        a.action == "pause" -> "Müzik duraklatıldı."
+        a.action == "play" -> "Müzik oynatılıyor."
+        a.action == "next" || a.action == "previous" -> "Şarkı değiştirme komutu gönderildi."
+        else -> said
+    }
+
     private fun go(intent: Intent) = activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-    /** Only an app whose name is that, or starts with it: "open the door" is not for us. */
+    /** Discover only launcher-visible installed apps. Exact match first, then Turkish
+     * accusative suffixes; never guess between ambiguous labels or start arbitrary packages.
+     */
     private fun open(name: String): String? {
         val pm = activity.packageManager
-        val want = name.trim().lowercase()
+        val want = appNameKey(name)
         if (want.length < 2) return null
         val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
-        val (label, id) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { it.first.lowercase().startsWith("$want ") }.minByOrNull { it.first.length } ?: return null
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }.distinctBy { it.second }
+        val exact = apps.filter { appNameKey(it.first) == want }
+        val matches = if (exact.isNotEmpty()) exact else {
+            val candidates = listOf("sini", "sunu", "yı", "yi", "yu", "yü", "ı", "i", "u", "ü")
+                .map { appNameKey(it) }.distinct()
+                .filter { want.endsWith(it) && want.length - it.length >= 2 }
+                .map { want.dropLast(it.length) }.toSet()
+            val calculator = want in setOf("hesapmakinesi", "hesapmakinasi", "hesapmakinesini", "hesapmakinasini", "calculator")
+            apps.filter {
+                appNameKey(it.first) in candidates ||
+                    (calculator && (appNameKey(it.first) in setOf("hesapmakinesi", "hesapmakinasi", "calculator") ||
+                        it.second in setOf("com.miui.calculator", "com.google.android.calculator", "com.android.calculator2")))
+            }
+        }
+        val (label, id) = matches.singleOrNull() ?: return null
         go(pm.getLaunchIntentForPackage(id) ?: return null)
         return "Opening $label."
     }
+
+    private fun appNameKey(value: String): String = Normalizer.normalize(value.trim().lowercase(Locale.ROOT).replace('ı', 'i'), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[\\s'’]+"), "")
 
     private fun key(code: Int) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
