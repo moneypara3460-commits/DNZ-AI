@@ -68,7 +68,13 @@ async function generateCode(request:string, signal:AbortSignal):Promise<string|n
   } catch{return null;}
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
-  const remote=await runCloud(stripDnz(input),signal);
+  const clean=stripDnz(input);
+  const share=clean.match(/^(?:chatgpt(?:'ye|’ye|ye|ye\s+)|chat gpt(?:'ye|’ye|ye)?)\s*(?:şunu\s+)?(?:sor|yaz)\s*:\s*(.{2,280})$/iu);
+  if(share&&!SENSITIVE.test(share[1])&&!signal.aborted){
+    const r=await invoke<{said?:string}>('plugin:ultroncommand|run',{action:'sharedraft',text:share[1],lang:'tr-TR'}).catch(()=>null);
+    return r?.said||'Paylaşım taslağı açılamadı.';
+  }
+  const remote=await runCloud(clean,signal);
   if(remote!==null)return remote;
   const request=artifactRequest(input);
   if(request){

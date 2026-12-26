@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
-import {cloudOrigin,cloudRequest,connectCloud,disconnectCloud,runCloud} from './dnz-cloud';
+vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
+import {cloudOrigin,cloudRequest,connectCloud,disconnectCloud,runCloud,verifyGameArtifact} from './dnz-cloud';
 it('allows HTTPS origin only and bounded explicit tasks',()=>{
  expect(cloudOrigin('https://agent.example.com')).toBe('https://agent.example.com');
  for(const s of ['http://agent.example.com','https://user@agent.example.com','https://agent.example.com/other','https://127.0.0.1','https://agent.example.com?x=1'])expect(cloudOrigin(s)).toBeNull();
@@ -9,9 +10,19 @@ it('allows HTTPS origin only and bounded explicit tasks',()=>{
 it('does not claim success when connection or job fails',async()=>{
  disconnectCloud();
  expect(await runCloud('Bulutta araştır: Godot',new AbortController().signal)).toContain('bağlı değil');
- vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({service:'dnz-agent-v2'})}));
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({service:'dnz-agent-v3'})}));
  expect(await connectCloud('https://agent.example.com','x'.repeat(32),new AbortController().signal)).toBe(true);
  vi.stubGlobal('fetch',vi.fn().mockRejectedValue(Error('network')));
  expect(await runCloud('Bulutta araştır: Godot',new AbortController().signal)).toContain('doğrulanamadı');
  disconnectCloud();vi.unstubAllGlobals();
+});
+
+it('routes browser and game requests explicitly and verifies game digest',async()=>{
+ expect(cloudRequest('bulutta belge oku: https://docs.python.org/3/library/json.html')?.kind).toBe('browser');
+ expect(cloudRequest('bulutta oyun yap: uzay')?.kind).toBe('game');
+ const content="<!doctype html><meta content=\"connect-src 'none'\">";
+ const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(content))),b=>b.toString(16).padStart(2,'0')).join('');
+ const a={format:'dnz-game-v1',name:'dnz-game.html',content,title:'Game',sha256};
+ expect(await verifyGameArtifact(JSON.stringify(a))).toEqual({content,title:'Game'});
+ expect(await verifyGameArtifact(JSON.stringify({...a,content:content+'changed'}))).toBeNull();
 });

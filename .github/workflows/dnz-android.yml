@@ -29,6 +29,10 @@ jobs:
       - name: Cloud worker and publisher tests
         working-directory: agent-cloud
         run: python3 -m unittest discover -v
+      - name: Generate and execute deterministic game smoke test
+        run: |
+          python3 agent-cloud/project_builder.py 'uzay oyunu' "$RUNNER_TEMP/generated-game.html"
+          node agent-cloud/game_runtime_test.mjs "$RUNNER_TEMP/generated-game.html"
       - name: Android source safety checks
         run: python3 -m unittest discover -s android/tests -v
       - uses: actions/setup-node@v7
@@ -177,6 +181,7 @@ jobs:
       - name: Build standalone game APK and unsigned AAB
         run: |
           sdkmanager --install --channel=0 "platforms;android-36" "build-tools;36.0.0"
+          python3 agent-cloud/project_builder.py "uzay oyunu" agent-game/app/src/main/assets/index.html
           chmod +x android/src-tauri/gen/android/gradlew
           android/src-tauri/gen/android/gradlew -p agent-game :app:assembleDebug :app:bundleRelease
           mkdir -p game-dist
@@ -191,3 +196,23 @@ jobs:
           path: game-dist/
           if-no-files-found: error
           retention-days: 7
+
+  cloud-runtime:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and run cloud container, verify authenticated HTTP and restart persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DNZ_AGENT_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(40))')"
+          echo "::add-mask::$DNZ_AGENT_TOKEN"
+          trap 'docker compose -f agent-cloud/compose.yml down -v' EXIT
+          docker compose -f agent-cloud/compose.yml up -d --build
+          job="$(python3 agent-cloud/smoke_http.py)"
+          docker compose -f agent-cloud/compose.yml restart
+          python3 agent-cloud/smoke_http.py "$job"

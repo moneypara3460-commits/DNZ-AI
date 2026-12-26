@@ -1,5 +1,7 @@
 """Single-owner DNZ V2 worker: durable, bounded jobs, no shell or browser automation."""
 import os, json, sqlite3, secrets, re, threading, time, html
+from browser_reader import allowed_url, read_public_page
+from project_builder import build as build_game
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode, quote
@@ -8,7 +10,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store"}
+KINDS = {"research", "code", "store", "browser", "game"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -33,7 +35,21 @@ def research(prompt, fetch=network):
         except Exception: continue
     if not sources: raise ValueError("no source retrieved")
     return "Okunan kamuya açık kaynaklar (doğrulanmamış kaynak içeriği):\n"+"\n\n".join(sources[:3])
+def model_answer(prompt, system):
+    key,model=os.getenv("DNZ_MODEL_API_KEY"),os.getenv("DNZ_MODEL_NAME")
+    if not key or not model: raise ValueError("server model not configured")
+    data=json.dumps({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}]}).encode()
+    response=network("https://api.openai.com/v1/chat/completions",data,{"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+    result=response["choices"][0]["message"]["content"]
+    if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
+    return result[:18000]
 def execute(kind,prompt):
+    if kind=="browser":return read_public_page(prompt)
+    if kind=="game":
+        designer=None
+        if os.getenv("DNZ_MODEL_API_KEY") and os.getenv("DNZ_MODEL_NAME"):
+            designer=lambda p,e:model_answer(p,"Return only JSON with exact keys title (3-50 letters/numbers/spaces), theme (space/horror/neon), speed integer 2-6, spawn integer 15-65. "+e)
+        return json.dumps(build_game(prompt,designer),ensure_ascii=False)
     if kind=="research": return research(prompt)
     if kind=="store":
         return ("Mağaza taslağı (yayımlanmadı)\nÜrün isteği: "+prompt+
@@ -60,6 +76,7 @@ def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
     if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or SENSITIVE.search(p) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
+    if k=="browser" and not allowed_url(p):raise ValueError("unsupported public URL")
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         existing=c.execute("SELECT * FROM jobs WHERE request_id=?",(r,)).fetchone()
@@ -73,7 +90,7 @@ def submit(body):
         c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",(ident,r,k,p,"queued",None,None,time.time()))
         return public(c.execute("SELECT * FROM jobs WHERE id=?",(ident,)).fetchone())
 def public(row):
-    return {k:row[k] for k in ("id","status","result","error")} if row else None
+    return {k:row[k] for k in ("id","kind","status","result","error")} if row else None
 def get(ident,cancel=False):
     with db() as c:
         if cancel:c.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status IN ('queued','running')",(ident,))
@@ -112,10 +129,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store");self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
     def do_OPTIONS(self):self.respond(200 if self.headers.get("Origin") in ORIGINS else 403,{})
     def handle_request(self,post=False):
-        supplied=self.headers.get("Authorization","").removeprefix("Bearer ")
-        if not TOKEN or not secrets.compare_digest(supplied.encode(),TOKEN.encode()):return self.respond(401,{"error":"unauthorized"})
+        supplied=self.headers.get("Authorization","")
+        if not TOKEN or not secrets.compare_digest(supplied.encode(),("Bearer "+TOKEN).encode()):return self.respond(401,{"error":"unauthorized"})
         try:
-            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v2"})
+            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3"})
             if post and self.path=="/v1/dnz/jobs":
                 n=int(self.headers.get("Content-Length","0"))
                 if not 1<=n<=4096:return self.respond(413,{"error":"size"})

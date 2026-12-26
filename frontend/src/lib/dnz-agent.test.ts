@@ -20,3 +20,4 @@ it('creates a deterministic offline game prototype, not arbitrary executable mod
 });
 
 it('accepts natural inflections and refuses unrecognized downloads',()=>{expect(artifactRequest('bana bir korku oyunu yap')?.kind).toBe('game');expect(artifactRequest('son dosyayı dışa aktar')?.kind).toBe('export');expect(naturalPhonePlan('bir dosya indir')).toBeNull();});
+

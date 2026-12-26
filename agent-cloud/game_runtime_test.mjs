@@ -1,0 +1,17 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const source=fs.readFileSync(process.argv[2],'utf8');
+const script=source.match(/<script>([\s\S]+)<\/script>/)?.[1];
+assert.ok(script);
+const callbacks=[];
+const canvas={getContext:()=>({fillRect(){},beginPath(){},arc(){},fill(){}}),getBoundingClientRect:()=>({left:0,width:360})};
+const score={},button={};
+const context=vm.createContext({document:{querySelector:s=>s==='canvas'?canvas:s==='#score'?score:button},window:{addEventListener(){}},requestAnimationFrame:f=>callbacks.push(f),Math});
+vm.runInContext(script,context,{timeout:1000});
+assert.equal(callbacks.length,1);button.onclick();callbacks.shift()();
+assert.match(score.textContent,/Puan: 0/);
+assert.equal(vm.runInContext('stepGame(startGame(),999,()=>0).x',context),345);
+assert.equal(vm.runInContext('(()=>{let s=startGame();s.items=[{x:180,y:430,good:false}];return stepGame(s,180,()=>0).active})()',context),false);
+assert.equal(vm.runInContext('(()=>{let s=startGame();s.items=[{x:180,y:430,good:true}];return stepGame(s,180,()=>0).score})()',context),101);
+console.log('Generated game runtime: start, frame, bounds, collision and score passed.');
