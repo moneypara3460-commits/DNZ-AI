@@ -13,6 +13,6 @@ it('requires a ready local model and never invokes a cloud fallback', async () =
   vi.mocked(invoke).mockResolvedValue({ image: 'abc' });
   vi.mocked(answer).mockImplementation(async function* () { yield 'Ekran açıklaması'; });
   expect(await analyzeSelectedScreen('Ne var?', new AbortController().signal)).toBe('Ekran açıklaması');
-  expect(vi.mocked(answer).mock.calls.at(-1)?.[0]).toEqual({ name: 'Gemma' });
-  expect(vi.mocked(answer).mock.calls.at(-1)?.[2]).toBe('data:image/jpeg;base64,abc');
+  expect(vi.mocked(answer).mock.calls[0]?.[0]).toEqual({ name: 'Gemma' });
+  expect(vi.mocked(answer).mock.calls[0]?.[2]).toBe('data:image/jpeg;base64,abc');
 });
