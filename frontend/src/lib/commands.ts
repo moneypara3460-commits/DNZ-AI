@@ -116,7 +116,7 @@ function turkishCommand(input: string): Command | null {
     'sesi aç': { action: 'louder' }, 'sesi artır': { action: 'louder' }, 'sesi azalt': { action: 'quieter' },
     'sesi kıs': { action: 'quieter' }, 'sesi kapat': { action: 'volume', number: 0 },
     'müziği durdur': { action: 'pause' }, 'müziği devam ettir': { action: 'play' },
-    'sonraki şarkı': { action: 'next' }, 'önceki şarkı': { action: 'previous' },
+    'sonraki şarkı': { action: 'next' }, 'sonraki şarkıyı aç': { action: 'next' }, 'önceki şarkı': { action: 'previous' },
     'ayarları aç': { action: 'settings', text: 'main' },
     'wifi ayarlarını aç': { action: 'settings', text: 'wifi' }, 'wi-fi ayarlarını aç': { action: 'settings', text: 'wifi' },
     'bluetooth ayarlarını aç': { action: 'settings', text: 'bluetooth' },
@@ -124,7 +124,7 @@ function turkishCommand(input: string): Command | null {
     'pil ayarlarını aç': { action: 'settings', text: 'battery' },
   };
   if (Object.prototype.hasOwnProperty.call(fixed, s)) return fixed[s];
-  let m = s.match(/^sesi\s+(?:yüzde\s*|%\s*)?(\d{1,3})(?:\s*%)?(?:'?(?:e|a|ye|ya))?\s+(?:ayarla|getir)$/u);
+  let m = s.match(/^sesi\s+(?:yüzde\s*|%\s*)?(\d{1,3})(?:\s*%)?(?:'?(?:e|a|ye|ya))?\s+(?:ayarla|getir|yap)$/u);
   if (m) return Number(m[1]) <= 100 ? { action: 'volume', number: Number(m[1]) } : null;
   m = s.match(/^(?:saat\s+)?(\d{1,2})(?::(\d{2}))?(?:['’]?(?:e|a|ye|ya))?\s+alarm\s+kur$/u);
   if (m) { const h = Number(m[1]), minute = Number(m[2] ?? 0); return h < 24 && minute < 60 ? { action: 'alarm', hour: h, minute, text: '' } : null; }
@@ -132,12 +132,14 @@ function turkishCommand(input: string): Command | null {
   if (m) { const n = Number(m[1]) * ({ saniye: 1, dakika: 60, saat: 3600 } as Record<string, number>)[m[2]]; return n >= 1 && n <= 86400 ? { action: 'timer', number: n } : null; }
   const dial = t.match(/^(\+?[\d ()-]{3,20})(?:['’](?:ı|i|u|ü))?\s+ara$/iu);
   if (dial) return { action: 'call', text: dial[1].replace(/[^\d+]/g, '') };
+  const youtube = t.match(/^youtube(?:'da|’da| da|da)\s+(.{2,100})\s+ara$/iu);
+  if (youtube) return { action: 'youtubesearch', text: youtube[1].trim() };
   const search = t.match(/^(?:google(?:'da|’da| da)|internette)\s+(.{2,100})\s+ara$/iu);
   if (search) return { action: 'websearch', text: search[1].trim() };
   const app = t.match(/^([\p{L}\p{M}\p{N} .&+-]{2,40})(?:['’](?:ı|i|u|ü|yı|yi|yu|yü))?\s+aç$/iu);
   if (app && !/\b(?:ve|sonra)\b/iu.test(app[1]) && !/(?:kapıyı|dosyayı|kilidi|hesabı)$/u.test(s.replace(/\s+aç$/, ''))) {
     const name = app[1].trim();
-    const aliases: Record<string, string> = { 'youtube': 'YouTube', 'whatsapp': 'WhatsApp', 'galeriyi': 'Galeri', 'kamerayı': 'Kamera', 'hesap makinesini': 'Hesap Makinesi' };
+    const aliases: Record<string, string> = { 'youtube': 'YouTube', 'whatsapp': 'WhatsApp', 'galeriyi': 'Galeri', 'kamerayı': 'Kamera', 'hesap makinesini': 'Hesap Makinesi', 'hesap makinasını': 'Hesap Makinesi', 'hesap makinası': 'Hesap Makinesi' };
     return { action: 'open', text: aliases[name.toLocaleLowerCase('tr-TR')] ?? name };
   }
   return null;
@@ -164,3 +166,58 @@ export function parseCommand(said: string, linked = false, now = new Date()): Co
 export const runCommand = (c: Command, lang = 'en-US'): Promise<string | null> =>
   c.action === 'toofar' ? Promise.resolve(lang === 'tr-TR' ? 'Şimdilik en fazla 24 saat sonrasına hatırlatma kurabilirim.' : 'I can set reminders up to 24 hours ahead for now.') :
   invoke<{ said?: string }>('plugin:ultroncommand|run', { ...c, lang }).then((r) => r.said || null, () => null);
+
+
+/** Explicit user requests only: bounded, all-or-nothing validation before any action.
+ * A foreground handoff must be last; Android may suspend the assistant after launching another app.
+ * No LLM output, shell commands, screen taps, or arbitrary intents enter this executor.
+ */
+export type TaskPlan = { commands: Command[]; error?: string };
+const LOCAL_TASKS = new Set(['torch', 'battery', 'volume', 'louder', 'quieter', 'pause', 'play', 'next', 'previous']);
+const HANDOFF_TASKS = new Set(['open', 'settings', 'websearch', 'youtubesearch', 'alarm', 'timer', 'call']);
+export function parseTaskPlan(input: string, linked = false, now = new Date()): TaskPlan | null {
+  if (linked || input.length > 600) return null;
+  const text = input.trim().replace(/^(?:dnz ai[, ]+|lütfen\s+|önce\s+)+/iu, '');
+  // Only explicit conjunctions or punctuation between complete commands.
+  const parts = text.split(/(?:[,;]\s*(?:(?:ve\s+)?(?:ardından|sonra)\s+)?|\s+(?:ve sonra|ve ardından|ve|ardından|sonra)\s+)/iu)
+    .map(p => p.trim().replace(/^(?:önce|sonra|ardından)\s+/iu, ''));
+  if (parts.length < 2 || !parseCommand(parts[0], false, now)) return null;
+  const fail = (error: string): TaskPlan => ({ commands: [], error });
+  if (parts.length > 6 || parts.some(p => !p)) return fail('En fazla 6 açık komut verebilirsin. Hiçbir işlem yapılmadı.');
+  const commands: Command[] = [];
+  for (const part of parts) {
+    const command = parseCommand(part, false, now);
+    if (!command || !(LOCAL_TASKS.has(command.action) || HANDOFF_TASKS.has(command.action))) {
+      return fail('Görevin tüm adımlarını güvenli biçimde anlayamadım. Hiçbir işlem yapılmadı.');
+    }
+    commands.push(command);
+  }
+  if (commands.slice(0, -1).some(c => HANDOFF_TASKS.has(c.action))) {
+    return fail('Uygulama veya sistem ekranı açma komutunu sona koy. Android diğer ekrana geçince kalan adımları garanti edemem. Hiçbir işlem yapılmadı.');
+  }
+  return { commands };
+}
+
+export type TaskResult = { ok: boolean; said: string };
+export type TaskRunner = (c: Command) => Promise<TaskResult>;
+export const runTaskCommand: TaskRunner = async c => {
+  try {
+    const r = await invoke<{ ok?: boolean; said?: string }>('plugin:ultroncommand|run', { ...c, lang: 'tr-TR' });
+    return { ok: r.ok === true, said: r.said || 'Telefon bu işlemi gerçekleştiremedi.' };
+  } catch {
+    return { ok: false, said: 'Telefon bu işlemi gerçekleştiremedi.' };
+  }
+};
+
+export async function executeTaskPlan(plan: TaskPlan, signal: AbortSignal, runner: TaskRunner = runTaskCommand): Promise<string> {
+  if (plan.error) return plan.error;
+  const results: string[] = [];
+  for (let i = 0; i < plan.commands.length; i++) {
+    if (signal.aborted) return 'Görev durduruldu. ' + results.join(' ');
+    const result = await runner(plan.commands[i]).catch(() => ({ ok: false, said: 'İşlem başarısız.' }));
+    results.push((i + 1) + '. ' + result.said);
+    if (signal.aborted) return 'Görev durduruldu. ' + results.join(' ');
+    if (!result.ok) return results.join(' ') + ' Görev burada durdu. Kalan adımlar çalıştırılmadı.';
+  }
+  return results.join(' ');
+}

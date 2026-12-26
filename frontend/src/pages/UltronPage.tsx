@@ -18,7 +18,7 @@ import { LinkQr, PhoneLinkSettings, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
-import { parseCommand, runCommand } from '../lib/commands';
+import { executeTaskPlan, parseTaskPlan, parseCommand, runCommand } from '../lib/commands';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -975,8 +975,9 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
-      const command = onPhone() ? parseCommand(text, isSynced()) : null;
-      const did = (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command, s.lang)));
+      const plan = onPhone() && s.lang === 'tr-TR' ? parseTaskPlan(text, isSynced()) : null;
+      const command = onPhone() && !plan ? parseCommand(text, isSynced()) : null;
+      const did = plan ? await executeTaskPlan(plan, abort.signal) : ((onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command, s.lang))));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });

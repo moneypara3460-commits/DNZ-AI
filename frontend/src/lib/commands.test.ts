@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async (_: string, c: { text?: string }) => (c.text === 'door' ? {} : { said: 'Opening Clock.' }) }));
 
-import { nextClock, parseCommand, runCommand } from './commands';
+import { nextClock, parseCommand, runCommand, parseTaskPlan, executeTaskPlan } from './commands';
 
 const NOW = new Date(2026, 2, 1, 15, 0); // 1 March 2026, 3 pm
 const said = (s: string, linked = false) => parseCommand(s, linked, NOW);
@@ -76,4 +76,38 @@ it.each(['sesi yüzde 400 ayarla', 'saat 25 alarm kur', 'YouTube aç ve mesaj g�
 it('keeps Turkish local commands off on linked PC unless explicit', () => {
   expect(said('Feneri aç', true)).toBeNull();
   expect(said('Feneri aç telefonumda', true)).toEqual({ action: 'torch', number: 1 });
+});
+
+
+it('recognizes new Turkish search and volume wording', () => {
+  expect(said('Sesi yüzde 50 yap')).toEqual({ action: 'volume', number: 50 });
+  expect(said("YouTube'da müzik ara")).toEqual({ action: 'youtubesearch', text: 'müzik' });
+  expect(said('Hesap makinasını aç')).toEqual({ action: 'open', text: 'Hesap Makinesi' });
+});
+it('plans explicit bounded tasks in the user order', () => {
+  expect(parseTaskPlan("Feneri kapat, sesi yüzde 50 yap ve Instagram'ı aç")?.commands).toEqual([
+    { action: 'torch', number: 0 }, { action: 'volume', number: 50 }, { action: 'open', text: 'Instagram' },
+  ]);
+});
+it('rejects unsupported actions and early foreground handoff without executing any step', () => {
+  for (const text of ['Feneri aç ve mesaj gönder', 'Instagram aç ve feneri kapat', 'Feneri aç ve sesi yüzde 400 yap']) {
+    expect(parseTaskPlan(text)?.commands).toEqual([]);
+    expect(parseTaskPlan(text)?.error).toBeTruthy();
+  }
+  expect(parseTaskPlan('Feneri aç ve feneri kapat', true)).toBeNull();
+  expect(parseTaskPlan('Bana fizik ve kimya anlat')).toBeNull();
+});
+it('stops on native failure, preserving prior outcome and never running later commands', async () => {
+  const plan = parseTaskPlan('Feneri aç, sesi yüzde 40 yap ve Chrome aç')!;
+  const runner = vi.fn().mockResolvedValueOnce({ ok: true, said: 'Fener açıldı.' }).mockResolvedValueOnce({ ok: false, said: 'Ses değişmedi.' });
+  const result = await executeTaskPlan(plan, new AbortController().signal, runner);
+  expect(runner).toHaveBeenCalledTimes(2);
+  expect(result).toContain('Kalan adımlar çalıştırılmadı');
+  expect(result).toContain('Fener açıldı');
+});
+it('does not start another step after cancellation', async () => {
+  const controller = new AbortController();
+  const runner = vi.fn(async () => { controller.abort(); return { ok: true, said: 'Fener açıldı.' }; });
+  await executeTaskPlan(parseTaskPlan('Feneri aç ve feneri kapat')!, controller.signal, runner);
+  expect(runner).toHaveBeenCalledTimes(1);
 });
