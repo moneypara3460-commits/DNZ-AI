@@ -131,11 +131,13 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" > dist-test/signature.txt
           "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > dist-test/manifest.txt
           "$tools/aapt2" dump badging "$apk" > dist-test/badging.txt
-          grep -q 'com.ultron.phone.DnzScreenLabService' dist-test/manifest.txt
-          grep -q 'BIND_ACCESSIBILITY_SERVICE' dist-test/manifest.txt
-          if grep -q 'PilotService' dist-test/manifest.txt; then exit 1; fi
-          grep -q "package: name='com.ultron.phone.screenlab'" dist-test/badging.txt
-          grep -q "arm64-v8a" dist-test/badging.txt
+          echo "Packaged manifest and badging (diagnostic):"
+          cat dist-test/manifest.txt dist-test/badging.txt
+          grep -q 'com.ultron.phone.DnzScreenLabService' dist-test/manifest.txt || { echo "::error::Missing expected fully qualified screen service"; exit 1; }
+          grep -q 'BIND_ACCESSIBILITY_SERVICE' dist-test/manifest.txt || { echo "::error::Missing accessibility binding permission"; exit 1; }
+          if grep -q 'PilotService' dist-test/manifest.txt; then echo "::error::Unexpected old Pilot service"; exit 1; fi
+          grep -q "package: name='com.ultron.phone.screenlab'" dist-test/badging.txt || { echo "::error::APK application ID is not isolated"; exit 1; }
+          grep -q "arm64-v8a" dist-test/badging.txt || { echo "::error::Missing ARM64 ABI"; exit 1; }
           cp "$apk" dist-test/DNZ-AI-screenlab-arm64-test.apk
           (cd dist-test && sha256sum DNZ-AI-screenlab-arm64-test.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
