@@ -19,8 +19,10 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair';prompt:string}|null{
  const t=text.trim();
+ const repair=t.match(/^github (?:hatayı düzelt|projeyi onar)\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
+ if(repair)return {kind:'github_repair',prompt:repair[1].toLowerCase()};
  const build=t.match(/^github derleme durumu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
  if(build)return {kind:'github_build',prompt:build[1].toLowerCase()};
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
@@ -85,7 +87,18 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  return hash===a.sha256?{content:a.content,title:a.title}:null;
  }catch{return null;}
 }
-function report(j:Job){if(j.kind==='godot'&&j.status==='completed'&&typeof j.result==='string'){try{const p=JSON.parse(j.result);return 'Godot 3D kaynak projesi oluşturuldu: '+Object.keys(p.files).join(', ')+'. GitHub\'da Godot projesi oluştur: ... komutuyla yetkili depoya kaydedebilirsin. Bu isteğin cihaz testi yapılmadı.';}catch{return 'Godot kaynak sonucu okunamadı.';}}if(j.kind==='game'&&j.status==='completed')return 'Durum: tamamlandı. Oyun prototipi sunucuda hazır. Cihaza almak için bulut projesini kaydet de.';return 'Durum: '+({queued:'sırada',running:'çalışıyor',completed:'tamamlandı',failed:'başarısız',cancelled:'iptal edildi'}[j.status]||'bilinmiyor')+'. '+(typeof j.result==='string'?j.result.slice(0,18000):typeof j.error==='string'?j.error.slice(0,500):'');}
+export function report(j:Job){
+ if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='github_build'||j.kind==='github_repair')){
+  try{
+   const r=JSON.parse(j.result);
+   if(j.kind==='github_repair'){
+    if(r.repair_status==='candidate_created'||r.repair_status==='candidate_exists')return 'Onarım adayı: '+r.candidate_branch+'. Orijinal dal değiştirilmedi. Derleme sonucunu GitHub derleme durumu komutuyla doğrula.';
+    return 'Onarım uygulanmadı. '+(r.reason==='verified_ci'?'Proje zaten derleme testini geçmiş.':r.reason==='unknown_source_fault'?'Bilinen kaynak hatası bulunamadı.': 'Neden: '+String(r.reason));
+   }
+   const labels:Record<string,string>={verified_ci:'Derleme başarılı, test APK hazır.',running:'Derleme devam ediyor.',failed:'Derleme başarısız.',actions_read_unavailable:'GitHub Actions okuma izni eksik veya kaynak erişilemiyor.',not_found:'Bu commit için derleme bulunamadı.',artifact_missing:'APK paketi bulunamadı.'};
+   return (labels[r.build_status]||'Derleme doğrulanamadı.')+' Dal: '+String(r.branch)+(r.build_status==='verified_ci'?' Cihaz testi ayrıca gerekir.':'')+(typeof r.apk_url==='string'?' İndirme: '+r.apk_url:'');
+  }catch{return 'GitHub sonucu okunamadı.';}
+ }if(j.kind==='godot'&&j.status==='completed'&&typeof j.result==='string'){try{const p=JSON.parse(j.result);return 'Godot 3D kaynak projesi oluşturuldu: '+Object.keys(p.files).join(', ')+'. GitHub\'da Godot projesi oluştur: ... komutuyla yetkili depoya kaydedebilirsin. Bu isteğin cihaz testi yapılmadı.';}catch{return 'Godot kaynak sonucu okunamadı.';}}if(j.kind==='game'&&j.status==='completed')return 'Durum: tamamlandı. Oyun prototipi sunucuda hazır. Cihaza almak için bulut projesini kaydet de.';return 'Durum: '+({queued:'sırada',running:'çalışıyor',completed:'tamamlandı',failed:'başarısız',cancelled:'iptal edildi'}[j.status]||'bilinmiyor')+'. '+(typeof j.result==='string'?j.result.slice(0,18000):typeof j.error==='string'?j.error.slice(0,500):'');}
 
 async function finishGame(c:Connection,initial:Job,signal:AbortSignal):Promise<string>{
  let row=initial;

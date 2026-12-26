@@ -54,7 +54,7 @@ def build_status(branch,send=request):
         if type(rid) is not int or rid<1:raise ValueError("invalid run")
         out.update(run_url="https://github.com/"+repo+"/actions/runs/"+str(rid))
         if run.get("status")!="completed":return {**out,"build_status":"running"}
-        if run.get("conclusion")!="success":return {**out,"build_status":"failed"}
+        if run.get("conclusion")!="success":return {**out,"build_status":"failed","run_id":rid,"conclusion":run.get("conclusion")}
         artifacts=send("GET",root+"/actions/runs/"+str(rid)+"/artifacts?per_page=30",token)
         a=next((x for x in artifacts.get("artifacts",[]) if x.get("name")=="DNZ-Godot-ARM64-test" and x.get("expired") is False and type(x.get("id")) is int and x["id"]>0 and x.get("size_in_bytes",0)>0),None)
         if not a:return {**out,"build_status":"artifact_missing"}
