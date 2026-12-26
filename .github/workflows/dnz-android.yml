@@ -220,3 +220,42 @@ jobs:
           job="$(python3 agent-cloud/smoke_http.py)"
           docker compose -f agent-cloud/compose.yml restart
           python3 agent-cloud/smoke_http.py "$job"
+
+  godot-3d-runtime:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned official Godot 4.5.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable/Godot_v4.5.1-stable_linux.x86_64.zip
+          echo "02ec53d1cc7dbb9cc6355393c61b9ab43d1244751a124f10248a4802830788cd  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/Godot_v4.5.1-stable_linux.x86_64"
+      - name: Generate real 3D Godot project and run engine smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p godot-output
+          python3 agent-cloud/godot_builder.py "uzay oyunu" godot-output > "$RUNNER_TEMP/godot-hashes.json"
+          engine="$RUNNER_TEMP/godot/Godot_v4.5.1-stable_linux.x86_64"
+          timeout 90 "$engine" --headless --path godot-output --editor --import > "$RUNNER_TEMP/import.log" 2>&1
+          cat "$RUNNER_TEMP/import.log"
+          timeout 30 "$engine" --headless --path godot-output -- --dnz-smoke > "$RUNNER_TEMP/runtime.log" 2>&1
+          cat "$RUNNER_TEMP/runtime.log"
+          grep -Fq DNZ_GODOT_RUNTIME_OK "$RUNNER_TEMP/runtime.log"
+          ! grep -E 'SCRIPT ERROR|Parse Error|Assertion failed' "$RUNNER_TEMP/runtime.log" "$RUNNER_TEMP/import.log"
+          rm -rf godot-output/.godot
+          cp "$RUNNER_TEMP/godot-hashes.json" godot-output/SHA256.json
+          cp "$RUNNER_TEMP/runtime.log" godot-output/runtime.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DNZ-Godot-3D-project
+          path: godot-output/
+          if-no-files-found: error
+          retention-days: 7

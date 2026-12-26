@@ -61,6 +61,10 @@ async function generateCode(request:string,signal:AbortSignal):Promise<string|nu
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
   const clean=stripDnz(input);
+  if(/^(?:varsayılan asistan (?:ol|ayarları)|asistan rolünü aç|sistem asistanı ol)[.!]*$/iu.test(clean)){
+    const r=await invoke<{said?:string}>('plugin:ultroncommand|run',{action:'assistantrole',lang:'tr-TR'}).catch(()=>null);
+    return r?.said||'Asistan seçim ekranı açılamadı.';
+  }
   const provider=requestedProvider(clean);
   if(provider){
     const reply=await askConfiguredProvider(provider.provider,provider.question,signal);
@@ -74,7 +78,7 @@ export async function runAgent(input:string, signal:AbortSignal):Promise<string|
     return r?.said||'Paylaşım taslağı açılamadı.';
   }
   const game=artifactRequest(clean);
-  const automaticGame=cloudConnected()&&game?.kind==='game'&&!/^bulutta\s/iu.test(clean);
+  const automaticGame=cloudConnected()&&game?.kind==='game'&&!/^(?:bulutta\s|godot\s|3d\s|github)/iu.test(clean);
   const remote=await runCloud(clean,signal,automaticGame);
   if(remote!==null)return remote;
   const request=artifactRequest(input);

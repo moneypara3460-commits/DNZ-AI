@@ -2,6 +2,8 @@
 import os, json, sqlite3, secrets, re, threading, time, html
 from browser_reader import allowed_url, read_public_page
 from game_pipeline import make_game
+from godot_builder import generate as generate_godot
+from github_tool import status as github_status, make_branch as github_branch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode, quote
@@ -10,7 +12,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -44,6 +46,9 @@ def model_answer(prompt, system):
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def execute(kind,prompt):
+    if kind=="godot":return json.dumps({"format":"godot-project","files":generate_godot(prompt),"verification":"source generated; runtime not verified for this request"},ensure_ascii=False)
+    if kind=="github_status":return json.dumps(github_status(),ensure_ascii=False)
+    if kind=="github_branch":return json.dumps(github_branch(prompt),ensure_ascii=False)
     if kind=="browser":return read_public_page(prompt)
     if kind=="game":
         designer=None

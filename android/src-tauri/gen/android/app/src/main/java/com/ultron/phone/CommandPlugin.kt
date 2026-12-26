@@ -63,6 +63,24 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
+        if (a.action == "assistantrole") {
+            activity.runOnUiThread {
+                val result = try {
+                    if (!activity.hasWindowFocus()) false to "DNZ AI ön planda olmalı."
+                    else if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        val roles = activity.getSystemService(android.app.role.RoleManager::class.java)
+                        if (roles == null || !roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) false to "Bu cihaz asistan rolünü sunmuyor."
+                        else if (roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)) true to "DNZ AI varsayılan asistan olarak seçili. Sistem hareketiyle açabilirsin."
+                        else {
+                            activity.startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT), 4312)
+                            true to "Android asistan seçim ekranı açıldı; seçimin sistem tarafından onaylanması gerekiyor."
+                        }
+                    } else false to "Bu Android sürümünde rol isteği desteklenmiyor."
+                } catch (_: Exception) { false to "Asistan rolü açılamadı." }
+                invoke.resolve(JSObject().apply { put("ok",result.first); put("said",result.second) })
+            }
+            return
+        }
         if (a.action in setOf("agentsave", "agentexport", "agentstatus")) {
             activity.runOnUiThread {
                 val result = if (!activity.hasWindowFocus()) false to "DNZ AI ön planda olmalı." else try { agentFile(a) } catch (_: Exception) { false to "Proje dosyası işlemi tamamlanmadı." }

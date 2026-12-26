@@ -19,9 +19,14 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch';prompt:string}|null{
  const t=text.trim();
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
+ if(/^github (?:depo durumu|bağlantı durumu)$/iu.test(t))return {kind:'github_status',prompt:'status'};
+ const git=t.match(/^github(?:'da|’da|da)\s+(?:yeni dal oluştur|godot projesi oluştur)\s*:\s*(.{2,400})$/iu);
+ if(git)return {kind:'github_branch',prompt:git[1].trim()};
+ const godot=t.match(/^(?:bulutta\s+)?(?:godot|3d)\s+oyun\s+(?:yap|oluştur|geliştir)\s*:\s*(.{2,400})$/iu);
+ if(godot)return {kind:'godot',prompt:godot[1].trim()};
  const m=t.match(/^bulutta\s+(araştır|kod yaz|mağaza taslağı hazırla|belge oku|oyun yap)\s*:?\s*(.{2,450})$/iu);
  if(!m)return null;
  return {kind:m[1].toLocaleLowerCase('tr-TR')==='araştır'?'research':m[1].toLocaleLowerCase('tr-TR')==='kod yaz'?'code':m[1].toLocaleLowerCase('tr-TR')==='belge oku'?'browser':m[1].toLocaleLowerCase('tr-TR')==='oyun yap'?'game':'store',prompt:m[2].trim()};
@@ -64,7 +69,7 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  return hash===a.sha256?{content:a.content,title:a.title}:null;
  }catch{return null;}
 }
-function report(j:Job){if(j.kind==='game'&&j.status==='completed')return 'Durum: tamamlandı. Oyun prototipi sunucuda hazır. Cihaza almak için bulut projesini kaydet de.';return 'Durum: '+({queued:'sırada',running:'çalışıyor',completed:'tamamlandı',failed:'başarısız',cancelled:'iptal edildi'}[j.status]||'bilinmiyor')+'. '+(typeof j.result==='string'?j.result.slice(0,18000):typeof j.error==='string'?j.error.slice(0,500):'');}
+function report(j:Job){if(j.kind==='godot'&&j.status==='completed'&&typeof j.result==='string'){try{const p=JSON.parse(j.result);return 'Godot 3D kaynak projesi oluşturuldu: '+Object.keys(p.files).join(', ')+'. GitHub\'da Godot projesi oluştur: ... komutuyla yetkili depoya kaydedebilirsin. Bu isteğin cihaz testi yapılmadı.';}catch{return 'Godot kaynak sonucu okunamadı.';}}if(j.kind==='game'&&j.status==='completed')return 'Durum: tamamlandı. Oyun prototipi sunucuda hazır. Cihaza almak için bulut projesini kaydet de.';return 'Durum: '+({queued:'sırada',running:'çalışıyor',completed:'tamamlandı',failed:'başarısız',cancelled:'iptal edildi'}[j.status]||'bilinmiyor')+'. '+(typeof j.result==='string'?j.result.slice(0,18000):typeof j.error==='string'?j.error.slice(0,500):'');}
 
 async function finishGame(c:Connection,initial:Job,signal:AbortSignal):Promise<string>{
  let row=initial;
