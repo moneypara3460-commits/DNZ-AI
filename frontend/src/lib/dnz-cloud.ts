@@ -20,8 +20,12 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob=readReceipts(origin)[0]?.id||'';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status';prompt:string}|null{
  const t=text.trim();
+ const pyRepairStatus=t.match(/^github python onarım sonucu\s*:\s*(dnz\/python-[a-f0-9]{16})$/iu);
+ if(pyRepairStatus)return {kind:'python_repair_status',prompt:pyRepairStatus[1].toLowerCase()};
+ const pyRepair=t.match(/^github python projesini onar\s*:\s*(dnz\/python-[a-f0-9]{16})$/iu);
+ if(pyRepair)return {kind:'python_repair',prompt:pyRepair[1].toLowerCase()};
  const pyStatus=t.match(/^github python test durumu\s*:\s*(dnz\/python-[a-f0-9]{16})$/iu);
  if(pyStatus)return {kind:'python_status',prompt:pyStatus[1].toLowerCase()};
  const audit=t.match(/^github projeyi denetle\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
@@ -111,6 +115,14 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 export function report(j:Job){
+ if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='python_repair'||j.kind==='python_repair_status'||j.kind==='python_source')){
+  try{const r=JSON.parse(j.result);
+   if(j.kind==='python_source')return 'Telefon modelinin kaynak projesi kaydedildi: '+r.branch+'. İzole test bekleniyor. GitHub Python test durumu: '+r.branch;
+   if(r.status==='candidate_created'||r.status==='candidate_exists')return 'Onarım adayı: '+r.candidate_branch+'. Orijinal testler değiştirilmedi. GitHub Python onarım sonucu: '+r.source_branch;
+   if(r.status==='generated_tests_passed')return 'Adayın değişmeyen testleri geçti. Bağımsız doğrulama ve yayın yapılmadı. '+(r.evidence_url||'');
+   return 'Python onarım durumu: '+String(r.status)+' / '+String(r.reason||'');
+  }catch{return 'Python sonucu okunamadı.';}
+ }
  if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='python_project'||j.kind==='python_status')){
   try{const r=JSON.parse(j.result);
    if(j.kind==='python_project')return 'Python kaynak projesi yeni dala kaydedildi: '+r.branch+'. İzole test henüz doğrulanmadı. GitHub Python test durumu: '+r.branch;
@@ -192,4 +204,19 @@ export async function verifyAppArtifact(raw:string):Promise<{content:string;titl
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
  return hash===a.sha256?{content:a.content,title:a.title}:null;
  }catch{return null;}
+}
+
+/** Only explicit phone-generated project requests use this. No model credentials are transferred. */
+export async function submitPhonePython(source:string,signal:AbortSignal):Promise<string>{
+ const c=connection;
+ if(!c)return 'Bulut sunucusu bağlı değil.';
+ if(source.length>40000||signal.aborted)return 'Kaynak boyutu geçersiz.';
+ try{
+  const h=await call(c,'/v1/dnz/health',signal) as {features?:string[]};
+  if(!h.features?.includes('python_source'))return 'Sunucu bu kaynak üretim sürümünü desteklemiyor.';
+  const r=await call(c,'/v1/dnz/jobs',signal,{kind:'python_source',prompt:source,request_id:crypto.randomUUID()}) as Job;
+  if(connection!==c||r.kind!=='python_source'||!(/^[a-f0-9]{32}$/.test(r.id)))return 'Görev doğrulanamadı.';
+  lastJob=r.id;rememberReceipt(c.origin,r);
+  return 'Telefon modelinin kaynak taslağı güvenli sunucu doğrulamasına iletildi. Bulut görevi durumu komutuyla sonucu öğren.';
+ }catch{return 'Kaynak gönderimi doğrulanamadı; otomatik tekrar yapılmadı.';}
 }

@@ -66,3 +66,9 @@ it('routes scoped Python projects and status lookups',()=>{
  expect(cloudRequest("GitHub Python test durumu: dnz/python-0123456789abcdef")?.kind).toBe('python_status');
  expect(cloudRequest("GitHub Python test durumu: main")).toBeNull();
 });
+
+it('routes explicit Python repair and proof commands',()=>{
+ expect(cloudRequest('GitHub Python projesini onar: dnz/python-0123456789abcdef')?.kind).toBe('python_repair');
+ expect(cloudRequest('GitHub Python onarım sonucu: dnz/python-0123456789abcdef')?.kind).toBe('python_repair_status');
+ expect(cloudRequest('GitHub Python projesini onar: main')).toBeNull();
+});

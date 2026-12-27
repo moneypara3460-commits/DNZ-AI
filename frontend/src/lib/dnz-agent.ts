@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
-import { draftWithConfiguredBrains, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
+import { draftWithConfiguredBrains, draftPythonWithPhone, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
 import { pairedPcStatus } from './phone';
 import { utilityRequest,utilityHtml,capabilityText } from './dnz-jarvis';
-import { runCloud, cloudConnected } from './dnz-cloud';
+import { runCloud, cloudConnected, submitPhonePython } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
@@ -64,6 +64,13 @@ async function generateCode(request:string,signal:AbortSignal):Promise<string|nu
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
   const clean=stripDnz(input);
+  const phonePython=clean.match(/^telefon modeliyle python projesi oluştur\s*:\s*(.{2,400})$/iu);
+  if(phonePython){
+    if(!cloudConnected())return 'Önce Bulut bağlantısını doğrula.';
+    const source=await draftPythonWithPhone(phonePython[1].trim(),signal);
+    if(!source||signal.aborted)return 'Telefon modeli geçerli Python kaynak taslağı oluşturamadı.';
+    return submitPhonePython(source,signal);
+  }
   if(/^bilgisayar bağlantı durumu[.!]?$/iu.test(clean))return pairedPcStatus(signal);
   if(/^türkçe ses testi[.!]?$/iu.test(clean))return 'Merhaba, ben DNZ AI. Bugün birlikte yeni bir şeyler geliştirebiliriz. Bu, cihazındaki Türkçe ses motorunun deneme cümlesidir.';
   if(/^sistem yetenekleri[.!]?$/iu.test(clean))return capabilityText();

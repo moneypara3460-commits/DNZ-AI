@@ -81,3 +81,15 @@ async function collect(selected:Route[],messages:Msg[],signal:AbortSignal,max:nu
  }
  return null;
 }
+
+export async function draftPythonWithPhone(request:string,signal:AbortSignal):Promise<string|null>{
+ if(PRIVATE.test(request)||signal.aborted||request.length>400)return null;
+ const state=await gemmaState();
+ const messages:Msg[]=[{role:'system',content:'Return ONLY a JSON object with exactly three keys main.py, test_main.py, README.md, values complete text files. Create a small offline pure Python utility and substantive unittest, no IO/network/credentials/dynamic code/OS calls. Imports only main, unittest, math, decimal, statistics, fractions, collections, itertools, functools, re, datetime, typing, dataclasses, enum, bisect, heapq, operator, random, string, calendar, json. No introspection or dunder attributes. Never claim tests ran.'},{role:'user',content:request}];
+ const result=await collect(routes(loadLink(),pcKeys(),messages,null,state.state==='ready',{max_tokens:2500}),messages,signal,36000);
+ if(!result)return null;
+ try{const parsed=JSON.parse(result.text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
+ if(!parsed||Object.keys(parsed).sort().join(',')!=='README.md,main.py,test_main.py'||!Object.values(parsed).every(v=>typeof v==='string'&&v.length>0&&new TextEncoder().encode(v).length<=12000))return null;
+ return JSON.stringify(parsed);
+ }catch{return null;}
+}
