@@ -1,9 +1,9 @@
 """Single-owner DNZ V2 worker: durable, bounded jobs, no shell or browser automation."""
 import os, json, sqlite3, secrets, re, threading, time, html
-from browser_reader import allowed_url, read_public_page
+from browser_reader import allowed_url, read_public_page, compare_documents
 from game_pipeline import make_game
 from godot_builder import generate as generate_godot
-from github_tool import status as github_status, make_branch as github_branch, build_status
+from github_tool import status as github_status, make_branch as github_branch, build_status, project_inventory
 from repair import repair_branch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -13,7 +13,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -38,15 +38,31 @@ def research(prompt, fetch=network):
         except Exception: continue
     if not sources: raise ValueError("no source retrieved")
     return "Okunan kamuya açık kaynaklar (doğrulanmamış kaynak içeriği):\n"+"\n\n".join(sources[:3])
+MODEL_ENDPOINTS={
+    "openai":"https://api.openai.com/v1/chat/completions",
+    "google":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "nvidia":"https://integrate.api.nvidia.com/v1/chat/completions",
+    "openrouter":"https://openrouter.ai/api/v1/chat/completions",
+}
+def model_config():
+    provider=os.getenv("DNZ_MODEL_PROVIDER","openai")
+    key,model=os.getenv("DNZ_MODEL_API_KEY",""),os.getenv("DNZ_MODEL_NAME","")
+    if provider not in MODEL_ENDPOINTS or not key or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,120}",model):raise ValueError("server model not configured")
+    if provider=="openrouter" and not model.endswith(":free"):raise ValueError("only explicitly free OpenRouter models permitted")
+    return provider,key,model
 def model_answer(prompt, system):
-    key,model=os.getenv("DNZ_MODEL_API_KEY"),os.getenv("DNZ_MODEL_NAME")
-    if not key or not model: raise ValueError("server model not configured")
-    data=json.dumps({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}]}).encode()
-    response=network("https://api.openai.com/v1/chat/completions",data,{"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+    provider,key,model=model_config()
+    data=json.dumps({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"max_tokens":2048,"stream":False}).encode()
+    response=network(MODEL_ENDPOINTS[provider],data,{"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     result=response["choices"][0]["message"]["content"]
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def execute(kind,prompt):
+    if kind=="github_projects":return json.dumps(project_inventory(),ensure_ascii=False)
+    if kind=="documents":return compare_documents(prompt)
+    if kind=="model_status":
+        try:provider,_,model=model_config();return json.dumps({"provider":provider,"model":model,"configured":True,"live_test":False})
+        except ValueError:return json.dumps({"configured":False,"live_test":False})
     if kind=="godot":return json.dumps({"format":"godot-project","files":generate_godot(prompt),"verification":"source generated; runtime not verified for this request"},ensure_ascii=False)
     if kind=="github_repair":return json.dumps(repair_branch(prompt),ensure_ascii=False)
     if kind=="github_build":return json.dumps(build_status(prompt),ensure_ascii=False)
@@ -63,13 +79,7 @@ def execute(kind,prompt):
         return ("Mağaza taslağı (yayımlanmadı)\nÜrün isteği: "+prompt+
         "\nKategori: Oyun / uygulama türü doğrulanacak.\nGerekenler: benzersiz paket kimliği, imzalı AAB, mağaza açıklaması ve ekran görüntüleri, veri güvenliği formu, içerik derecelendirmesi, test ve yayın uygunluğu. Gerçek mağaza kaydı oluşturulmadı.")
     if kind=="code":
-        key,model=os.getenv("DNZ_MODEL_API_KEY"),os.getenv("DNZ_MODEL_NAME")
-        if not key or not model: raise ValueError("server model not configured")
-        data=json.dumps({"model":model,"messages":[{"role":"system","content":"Return a source code draft and verification suggestions. Do not claim execution or deployment. No tools."},{"role":"user","content":prompt}]}).encode()
-        response=network("https://api.openai.com/v1/chat/completions",data,{"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-        result=response["choices"][0]["message"]["content"]
-        if not isinstance(result,str) or not result.strip(): raise ValueError("empty model result")
-        return "Test edilmemiş kaynak kod taslağı:\n"+result[:18000]
+        return "Test edilmemiş kaynak kod taslağı:\n"+model_answer(prompt,"Return a source code draft and verification suggestions. Do not claim execution or deployment. No tools.")
     raise ValueError("unsupported")
 def db():
     c=sqlite3.connect(DB,timeout=5)
@@ -85,6 +95,9 @@ def submit(body):
     k,p,r=body["kind"],body["prompt"],body["request_id"]
     if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
     if k in ("github_build","github_repair") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
+    if k=="documents":
+        urls=[u.strip() for u in p.split("|")]
+        if not 2<=len(urls)<=3 or len(set(urls))!=len(urls) or not all(allowed_url(u) for u in urls):raise ValueError("unsupported documents")
     if k=="browser" and not allowed_url(p):raise ValueError("unsupported public URL")
     with db() as c:
         c.execute("BEGIN IMMEDIATE")

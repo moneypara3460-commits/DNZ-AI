@@ -924,7 +924,7 @@ export function UltronPage() {
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = /[\u0900-\u097f]/.test(text);
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(text, hindi && s.lang !== 'tr-TR' ? 'hi-IN' : s.lang).catch((e) => {
+        if (onPhone()) return void speakNative(s.lang === 'tr-TR' ? text.replace(/https:\/\/[^\s]+/g,'bağlantı ekranda') : text, hindi && s.lang !== 'tr-TR' ? 'hi-IN' : s.lang).catch((e) => {
           setLog((l) => [...l, { role: 'system', text: `Seslendirme: ${(e as Error)?.message ?? e}` }]);
         }).then(resolve);
         const u = new SpeechSynthesisUtterance(text);

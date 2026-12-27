@@ -19,13 +19,17 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status';prompt:string}|null{
  const t=text.trim();
  const repair=t.match(/^github (?:hatayı düzelt|projeyi onar)\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
  if(repair)return {kind:'github_repair',prompt:repair[1].toLowerCase()};
  const build=t.match(/^github derleme durumu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
  if(build)return {kind:'github_build',prompt:build[1].toLowerCase()};
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
+ if(/^github projelerim$/iu.test(t))return {kind:'github_projects',prompt:'list'};
+ if(/^bulut model durumu$/iu.test(t))return {kind:'model_status',prompt:'status'};
+ const docs=t.match(/^bulutta belgeleri karşılaştır\s*:\s*(.{2,450})$/iu);
+ if(docs)return {kind:'documents',prompt:docs[1].trim()};
  if(/^github (?:depo durumu|bağlantı durumu)$/iu.test(t))return {kind:'github_status',prompt:'status'};
  const git=t.match(/^github(?:'da|’da|da)\s+(?:yeni dal oluştur|godot projesi oluştur)\s*:\s*(.{2,400})$/iu);
  if(git)return {kind:'github_branch',prompt:git[1].trim()};
@@ -88,6 +92,13 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 export function report(j:Job){
+ if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='github_projects'||j.kind==='model_status')){
+  try{const r=JSON.parse(j.result);
+   if(j.kind==='model_status')return r.configured?'Bulut modeli yapılandırıldı: '+r.provider+' / '+r.model+'. Canlı yanıt testi yapılmadı.':'Bulut modeli henüz yapılandırılmamış.';
+   if(!Array.isArray(r.projects))return 'Proje listesi doğrulanamadı.';
+   return (r.projects.length?r.projects.map((p:{branch:string})=>p.branch).join('\n'):'GitHub projesi bulunamadı.')+(r.partial?'\nListe kısmi.':'')+'\nGitHub derleme durumu: dal adı komutuyla APK durumunu öğren.';
+  }catch{return 'Sonuç okunamadı.';}
+ }
  if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='github_build'||j.kind==='github_repair')){
   try{
    const r=JSON.parse(j.result);

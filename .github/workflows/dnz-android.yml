@@ -2,7 +2,7 @@ name: DNZ AI Agent LAB CI
 
 on:
   push:
-    branches: [feat/dnz-autonomous-agent-v1, feat/dnz-engineer-v1, feat/dnz-repair-v1]
+    branches: [feat/dnz-autonomous-agent-v1, feat/dnz-engineer-v1, feat/dnz-repair-v1, feat/dnz-jarvis-v2]
     paths:
       - 'android/**'
       - 'frontend/**'
@@ -253,6 +253,34 @@ jobs:
           rm -rf godot-output/.godot
           cp "$RUNNER_TEMP/godot-hashes.json" godot-output/SHA256.json
           cp "$RUNNER_TEMP/runtime.log" godot-output/runtime.log
+      - name: Real Godot broken-source and repaired-source proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/agent-cloud"
+          python3 - <<'PY'
+          from godot_builder import generate
+          from repair import known_repair
+          from pathlib import Path
+          files=generate("uzay zor")
+          files["main.gd"]=files["main.gd"].replace("extends Node3D","extnds Node3D",1)
+          rule,fixed=known_repair(files)
+          assert rule=="extends_typo"
+          for name,source in (("broken",files),("repaired",fixed)):
+              target=Path("repair-proof")/name
+              target.mkdir(parents=True,exist_ok=True)
+              for key,value in source.items():(target/key).write_text(value,encoding="utf-8")
+          PY
+          engine="$RUNNER_TEMP/godot/Godot_v4.5.1-stable_linux.x86_64"
+          timeout 90 "$engine" --headless --path repair-proof/broken --editor --import > "$RUNNER_TEMP/broken-import.log" 2>&1 || true
+          cat "$RUNNER_TEMP/broken-import.log"
+          grep -Eq 'Parse Error|SCRIPT ERROR' "$RUNNER_TEMP/broken-import.log"
+          timeout 90 "$engine" --headless --path repair-proof/repaired --editor --import > "$RUNNER_TEMP/repaired-import.log" 2>&1
+          timeout 30 "$engine" --headless --path repair-proof/repaired -- --dnz-smoke > "$RUNNER_TEMP/repaired-runtime.log" 2>&1
+          cat "$RUNNER_TEMP/repaired-runtime.log"
+          grep -Fq DNZ_GODOT_RUNTIME_OK "$RUNNER_TEMP/repaired-runtime.log"
+          ! grep -E 'SCRIPT ERROR|Parse Error|Assertion failed' "$RUNNER_TEMP/repaired-runtime.log" "$RUNNER_TEMP/repaired-import.log"
+          echo DNZ_REPAIR_REAL_ENGINE_OK
       - uses: actions/upload-artifact@v4
         with:
           name: DNZ-Godot-3D-project

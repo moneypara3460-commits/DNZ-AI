@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import { buildLinks } from '../lib/dnz-jarvis';
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -13,7 +15,7 @@ type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
 export type Sheet = 'chat' | 'activity' | 'pc';
 
-const IDEAS = ['Plan my day', 'What’s in the news today?', 'Explain something new to me'];
+const IDEAS = ['Sistem yetenekleri', 'GitHub projelerim', 'Bulut görev geçmişi'];
 
 /** Android's back button closes the top layer (settings, sheet, camera) before leaving the app. */
 export function useBack(open: boolean, closeTop: () => void) {
@@ -26,8 +28,9 @@ export function useBack(open: boolean, closeTop: () => void) {
   }, [open]);
 }
 
-function greeting(name: string) {
+function greeting(name: string,turkish:boolean) {
   const h = new Date().getHours();
+  if(turkish)return (h<12?'Günaydın':h<18?'İyi günler':'İyi akşamlar')+(name?', '+name:'');
   return `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${name ? `, ${name}` : ''}`;
 }
 
@@ -81,12 +84,12 @@ export function PhoneHud(p: {
   const reply = [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? '';
   const asked = [...log].reverse().find((l) => l.role === 'user')?.text ?? '';
   const waiting = phase === 'thinking' && !(last?.role === 'ultron' && last.text);
-  const head = p.heard || (waiting ? asked : talked && reply ? reply : p.vision ? '' : greeting(p.callMe));
+  const head = p.heard || (waiting ? asked : talked && reply ? reply : p.vision ? '' : greeting(p.callMe,p.turkish));
   const size = head.length < 70 ? 'l' : head.length < 190 ? 'm' : 's';
   const state = p.turkish ? { idle: 'Konuşmak için dokun', listening: 'Dinliyorum', thinking: p.local ? 'Cihazda düşünüyorum' : 'Düşünüyorum', speaking: 'Konuşuyorum' }[phase] : { idle: 'Tap the core to talk', listening: 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
   const busy = phase === 'thinking' || phase === 'speaking';
   const typed = !!p.draft.trim();
-  const note = last?.role === 'system' ? last.text : p.waking ? 'The humanoid is loading. It needs the internet for that.' : '';
+  const note = last?.role === 'system' ? last.text : p.waking ? 'Görsel asistan yükleniyor. İnternet gerekiyor.' : '';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -118,8 +121,10 @@ export function PhoneHud(p: {
         </button>
       </header>
 
-      <button type="button" className="ph-ico" aria-pressed={p.handsFree} onClick={p.onHandsFree} title="Yalnızca uygulama ön plandayken sesli dinleme" aria-label={p.handsFree ? 'Eller serbest dinlemeyi kapat' : 'Eller serbest dinlemeyi aç'}><Mic size={18}/>{p.handsFree ? ' Açık' : ' Sesli mod'}</button>
-      <button type="button" className="ph-ico" onClick={()=>setCloudPanel(v=>!v)} aria-label="Bulut bağlantısı">Bulut</button>
+      <div className="ph-tools">
+      <button type="button" className="ph-tool" aria-pressed={p.handsFree} onClick={p.onHandsFree} title="Yalnızca uygulama ön plandayken sesli dinleme" aria-label={p.handsFree ? 'Eller serbest dinlemeyi kapat' : 'Eller serbest dinlemeyi aç'}><Mic size={18}/>{p.handsFree ? ' Açık' : ' Sesli mod'}</button>
+      <button type="button" className="ph-tool" onClick={()=>setCloudPanel(v=>!v)} aria-label="Bulut bağlantısı">Bulut {cloudConnected()? "●": ""}</button>
+      </div>
       {cloudPanel && <div style={{position:'absolute',inset:'12% 5% auto',zIndex:9,background:'#17212b',padding:16,borderRadius:12,display:'grid',gap:12,color:'white'}}>
         <b>DNZ Bulut bağlantısı</b><span>Kendi HTTPS görev sunucuna bağlan. Anahtar yalnızca bu oturumda tutulur.</span>
         <input value={cloudUrl} onChange={e=>setCloudUrl(e.target.value)} placeholder="https://agent.example.com" autoComplete="off" />
@@ -141,13 +146,14 @@ export function PhoneHud(p: {
         <section className="ph-say" aria-live="polite">
           <p className="ph-state">{state}</p>
           {head && <p className={`ph-head ph-${size} ${waiting ? 'ph-wait' : ''}`}>{head}</p>}
+          {!waiting && buildLinks(reply).map(url=><button key={url} className="ph-tool" onClick={()=>void invoke('plugin:ultroncommand|run',{action:'agentlink',text:url,lang:'tr-TR'}).catch(()=>undefined)}>GitHub'da aç</button>)}
           {note && <p className="ph-note" role="status">{note}</p>}
         </section>
       )}
 
       {!talked && !p.vision && (
         <div className="ph-ideas">
-          <button onClick={p.onVision}><Camera size={16} aria-hidden /> Ask about what you see</button>
+          <button onClick={p.onVision}><Camera size={16} aria-hidden /> Gördüğün şey hakkında sor</button>
           {IDEAS.map((i) => <button key={i} onClick={() => p.onAsk(i)}>{i}</button>)}
         </div>
       )}
@@ -156,7 +162,7 @@ export function PhoneHud(p: {
         <button type="button" className={`ph-ico ${p.vision ? 'on' : ''}`} onClick={p.onVision} aria-pressed={p.vision} aria-label={p.vision ? 'Close the camera' : 'Open the camera'}>
           <Camera size={22} />
         </button>
-        <label className="sr-only" htmlFor="ph-input">Message Ultron</label>
+        <label className="sr-only" htmlFor="ph-input">DNZ AI mesajı</label>
         <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot ? 'What should I do?' : p.vision ? (p.turkish ? 'Bunun hakkında sor' : 'Ask about this') : (p.turkish ? 'DNZ AI’a komut ver' : 'Ask DNZ AI')} autoComplete="off" enterKeyHint="send" />
         {typed ? (
           <button type="submit" className="ph-go" aria-label="Send"><ArrowUp size={24} /></button>
@@ -185,7 +191,7 @@ export function PhoneHud(p: {
                 (log.length ? (
                   log.map((l, i) => <p key={i} className={`ph-msg ph-${l.role}`}>{l.text || '···'}</p>)
                 ) : (
-                  <p className="ph-empty">Your chats with Ultron show up here.</p>
+                  <p className="ph-empty">DNZ AI sohbetlerin burada görünür.</p>
                 ))}
               {p.sheet === 'activity' && p.activity}
               {p.sheet === 'pc' && p.pc}
@@ -226,7 +232,7 @@ const CSS = `
 .ph-id span.on::before{border-color:#4be08a;background:#4be08a}
 .ph-ico{flex:none;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:none;color:var(--text);transition:background .2s,opacity .12s}
 .ph-ico.on{background:var(--text);color:#1a0505}
-.ph-core{align-self:center;flex:0 1 auto;display:block;width:min(100vw,50dvh);aspect-ratio:1;min-height:0;margin:auto 0 0;padding:0;border:0;background:none;border-radius:50%}
+.ph-tools{display:flex;gap:8px;padding:0 16px;align-items:center;flex-wrap:wrap}.ph-tool{display:inline-flex;align-items:center;gap:7px;min-height:40px;border:1px solid var(--edge);border-radius:20px;background:var(--glass);color:var(--text);padding:0 14px;font:500 14px system-ui;flex:none}.ph-tool[aria-pressed=true]{border-color:#4be08a}.ph-core{align-self:center;flex:0 1 auto;display:block;width:min(100vw,50dvh);aspect-ratio:1;min-height:0;margin:auto 0 0;padding:0;border:0;background:none;border-radius:50%}
 .ph-core .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
 /* no taps: as it turns, the ring's square corners reach over the top buttons */
 .ph-core svg{pointer-events:none;position:absolute;inset:3%;width:94%;height:94%;fill:none;stroke:var(--acc);opacity:.34;animation:jv-rot 90s linear infinite;transition:opacity .5s}
