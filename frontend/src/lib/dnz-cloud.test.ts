@@ -52,3 +52,11 @@ it('routes proof lookup to the original scoped branch only',()=>{
  expect(cloudRequest('GitHub onarım sonucu: dnz/generated-0123456789abcdef')).toEqual({kind:'github_repair_status',prompt:'dnz/generated-0123456789abcdef'});
  expect(cloudRequest('GitHub onarım sonucu: main')).toBeNull();
 });
+
+it('routes bounded new operations, never arbitrary shell',()=>{
+ expect(cloudRequest('Bulutta uygulama yap: bütçe hesaplayıcı')?.kind).toBe('app');
+ expect(cloudRequest('İnternette araştır: Godot')?.kind).toBe('web_search');
+ expect(cloudRequest('Play Console bağlantı durumu')?.kind).toBe('play_status');
+ expect(cloudRequest('GitHub projeyi denetle: main')).toBeNull();
+ expect(cloudRequest('GitHub projeyi denetle: dnz/generated-0123456789abcdef')?.kind).toBe('github_inspect');
+});

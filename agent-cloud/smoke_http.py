@@ -30,7 +30,20 @@ for _ in range(40):
         assert result["format"]=="dnz-game-v1"
         assert "runtime_test" in result["stages"] and "passed" in result["verification"]
         assert result["store_preflight"]["status"]=="not_uploaded"
-        print(j["id"]);break
+        game_id=j["id"];break
     if row["status"]=="failed":raise RuntimeError("game task failed")
     time.sleep(.5)
 else:raise RuntimeError("job timeout")
+
+app=call("/v1/dnz/jobs",{"kind":"app","prompt":"bütçe hesaplayıcı","request_id":str(uuid.uuid4())})
+for _ in range(40):
+    row=call("/v1/dnz/jobs/"+app["id"])
+    if row["status"]=="completed":
+        result=json.loads(row["result"])
+        assert result["format"]=="dnz-app-v1"
+        assert result["sha256"]==hashlib.sha256(result["content"].encode()).hexdigest()
+        assert "runtime_test" in result["stages"] and result["published"] is False
+        print(game_id);break
+    if row["status"]=="failed":raise RuntimeError("app task failed")
+    time.sleep(.5)
+else:raise RuntimeError("app job timeout")

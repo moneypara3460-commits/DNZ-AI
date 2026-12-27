@@ -1,7 +1,9 @@
 """Single-owner DNZ V2 worker: durable, bounded jobs, no shell or browser automation."""
 import os, json, sqlite3, secrets, re, threading, time, html
-from browser_reader import allowed_url, read_public_page, compare_documents
+from browser_reader import allowed_url, read_public_page, compare_documents, web_search
 from game_pipeline import make_game
+from app_builder import make_app
+from publisher import version_status
 from godot_builder import generate as generate_godot
 from github_tool import status as github_status, make_branch as github_branch, build_status, project_inventory
 from repair import repair_branch, verify_repair
@@ -13,7 +15,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -58,6 +60,25 @@ def model_answer(prompt, system):
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def execute(kind,prompt):
+    if kind=="app":
+        designer=None
+        if os.getenv("DNZ_MODEL_API_KEY") and os.getenv("DNZ_MODEL_NAME"):
+            designer=lambda p:model_answer(p,"Design a numeric calculator only. Return JSON with exactly title (1-50 chars), labels (2-5 labels, 1-35 chars), operation (sum,difference,product,average,ratio), unit (0-12 chars). Difference and ratio require 2 labels. No executable code or external data.")
+        return json.dumps(make_app(prompt,designer),ensure_ascii=False)
+    if kind=="web_search":return web_search(prompt,network)
+    if kind=="play_status":return json.dumps(version_status(),ensure_ascii=False)
+    if kind=="model_probe":
+        provider,_,model=model_config()
+        reply=model_answer("Reply with only DNZ_OK","Connectivity check; no tools.")
+        return json.dumps({"provider":provider,"model":model,"live_test":reply.strip()=="DNZ_OK"})
+    if kind=="github_inspect":
+        before=build_status(prompt)
+        if before.get("build_status")=="failed" and before.get("conclusion")=="failure":
+            repair=repair_branch(prompt)
+            if repair.get("repair_status")=="candidate_exists":
+                repair["verification"]=verify_repair(prompt)
+            return json.dumps({"initial":before,"repair":repair},ensure_ascii=False)
+        return json.dumps({"initial":before,"repair":None},ensure_ascii=False)
     if kind=="github_projects":return json.dumps(project_inventory(),ensure_ascii=False)
     if kind=="documents":return compare_documents(prompt)
     if kind=="model_status":
@@ -94,8 +115,9 @@ def init():
 def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
-    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair','github_repair_status') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
-    if k in ("github_build","github_repair","github_repair_status") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
+    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair','github_repair_status','github_inspect') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
+    if k in ("github_build","github_repair","github_repair_status","github_inspect") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
+    if k=="web_search" and len(p)>250:raise ValueError("query length")
     if k=="documents":
         urls=[u.strip() for u in p.split("|")]
         if not 2<=len(urls)<=3 or len(set(urls))!=len(urls) or not all(allowed_url(u) for u in urls):raise ValueError("unsupported documents")
