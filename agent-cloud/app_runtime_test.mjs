@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const source=fs.readFileSync(process.argv[2],'utf8');
+const op=process.argv[3],n=Number(process.argv[4]);
+const script=source.match(/<script>([\s\S]+)<\/script>/)?.[1];assert.ok(script);
+const fields=Array.from({length:n},()=>({value:'2'}));
+const button={dataset:{op}},out={textContent:''};
+const context=vm.createContext({document:{querySelector:s=>s==='#go'?button:out,querySelectorAll:()=>fields}});
+vm.runInContext(script,context,{timeout:1000});
+button.onclick();
+const want={sum:n*2,product:2**n,difference:0,average:2,ratio:1}[op];
+assert.equal(out.textContent,String(want));fields[0].value='';button.onclick();assert.equal(out.textContent,'Geçersiz işlem');
+assert.equal(vm.runInContext('calculate([8,0],"ratio")',context),null);
+assert.equal(vm.runInContext('calculate([2,3],"product")',context),6);
+console.log('DNZ_APP_RUNTIME_OK');

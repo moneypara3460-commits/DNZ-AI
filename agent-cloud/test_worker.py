@@ -32,4 +32,14 @@ class WorkerTests(unittest.TestCase):
             return {"query":{"pages":{"1":{"title":"Godot","extract":"Engine"}}}}
         self.assertIn("https://tr.wikipedia.org/wiki/Godot",worker.research("Godot",fetch))
         self.assertTrue(seen[0].startswith("https://tr.wikipedia.org/w/api.php?"))
+    def test_resume_only_safe_reads_once(self):
+        read=worker.submit(self.request("github_projects","list"))
+        write=worker.submit(self.request("github_branch","uzay"))
+        with worker.db() as c:c.execute("UPDATE jobs SET status='running',attempts=1")
+        worker.init()
+        self.assertEqual(worker.get(read["id"])["status"],"queued")
+        self.assertEqual(worker.get(write["id"])["status"],"failed")
+        with worker.db() as c:c.execute("UPDATE jobs SET status='running',attempts=2 WHERE id=?",(read["id"],))
+        worker.init()
+        self.assertEqual(worker.get(read["id"])["status"],"failed")
 if __name__=="__main__":unittest.main()

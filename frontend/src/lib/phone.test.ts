@@ -50,3 +50,9 @@ it('draws the orb until the humanoid can be seen, and in the camera view', () =>
   expect(shownLook('humanoid', true, true)).toBe('orb');
   expect(shownLook('orb', true, false)).toBe('orb');
 });
+
+it('routes exact Turkish camera commands only',()=>{
+ expect(cameraCommand('DNZ, ön kamerayı aç','back')).toBe('front');
+ expect(cameraCommand('kamerayı kapat','back')).toBe('off');
+ expect(cameraCommand('kamerayı açma','back')).toBeNull();
+});

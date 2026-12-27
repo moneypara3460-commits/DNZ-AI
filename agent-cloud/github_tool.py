@@ -62,3 +62,17 @@ def build_status(branch,send=request):
     except HTTPError as e:
         if e.code in (401,403,404):return {**out,"build_status":"actions_read_unavailable"}
         raise
+
+def project_inventory(send=request):
+    """Recover project refs from GitHub even when a free worker loses its SQLite disk."""
+    repo,token=config()
+    if not status(send)["private"]:raise ValueError("private workspace required")
+    rows=send("GET","/repos/"+repo+"/branches?per_page=100",token)
+    if not isinstance(rows,list):raise ValueError("branch list invalid")
+    result=[]
+    for row in rows:
+        name=row.get("name","")
+        sha=row.get("commit",{}).get("sha","")
+        if re.fullmatch(r"dnz/(?:generated|python|app)-[a-f0-9]{16}",name) and re.fullmatch(r"[a-f0-9]{40}",sha):
+            result.append({"branch":name,"commit":sha})
+    return {"projects":result[:30],"partial":len(rows)>=100 or len(result)>30,"storage":"GitHub branch refs; not chat history"}

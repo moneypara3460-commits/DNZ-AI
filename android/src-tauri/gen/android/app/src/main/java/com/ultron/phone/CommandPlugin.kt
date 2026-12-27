@@ -63,6 +63,14 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
+        if (a.action == "agentlink") {
+            activity.runOnUiThread {
+                val valid = Regex("""https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+(?:/artifacts/[0-9]+)?""").matches(a.text)
+                val ok = if (valid && activity.hasWindowFocus()) try { go(Intent(Intent.ACTION_VIEW, Uri.parse(a.text))); true } catch (_: Exception) { false } else false
+                invoke.resolve(JSObject().apply { put("ok",ok); put("said",if(ok) "GitHub bağlantısı tarayıcıda açıldı." else "Bağlantı açılamadı.") })
+            }
+            return
+        }
         if (a.action == "assistantrole") {
             activity.runOnUiThread {
                 val result = try {
@@ -141,7 +149,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             if (json.length() != 2) return false to "Geçersiz dosya isteği."
             val kind = json.getString("kind")
             val content = json.getString("content")
-            val name = when (kind) { "game" -> "dnz-game.html"; "code" -> "dnz-code.txt"; else -> return false to "Geçersiz proje türü." }
+            val name = when (kind) { "game" -> "dnz-game.html"; "app" -> "dnz-app.html"; "code" -> "dnz-code.txt"; else -> return false to "Geçersiz proje türü." }
             if (content.isBlank() || content.toByteArray(Charsets.UTF_8).size > 64_000) return false to "Geçersiz dosya içeriği."
             val file = File(dir, name)
             val temp = File(dir, name + ".tmp")
@@ -151,7 +159,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             return true to ("Proje dosyası kaydedildi ve içeriği doğrulandı: " + name + ".")
         }
         val name = if (pointer.isFile) pointer.readText().trim() else ""
-        if (name !in setOf("dnz-game.html", "dnz-code.txt")) return false to "Henüz kayıtlı proje yok."
+        if (name !in setOf("dnz-game.html", "dnz-app.html", "dnz-code.txt")) return false to "Henüz kayıtlı proje yok."
         val file = File(dir, name)
         if (!file.isFile || file.length() !in 1L..64_000L) return false to "Proje dosyası bulunamadı."
         if (a.action == "agentstatus") return true to ("Son proje: " + name + ", " + file.length() + " bayt. Cihazda kayıtlı; çalıştırma testi veya mağaza yüklemesi yapılmadı.")

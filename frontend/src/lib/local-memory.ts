@@ -9,7 +9,7 @@ export const privateMemory: MemoryStore = {
     if (!Array.isArray(parsed) || parsed.some(x => typeof x !== 'string')) throw new Error('memory format');
     return parsed.slice(0, 50);
   },
-  async write(items) { await invoke('plugin:ultronbrain|memoryset', { data: JSON.stringify(items) }); },
+  async write(items) { await invoke('plugin:ultronbrain|memoryset', { data: JSON.stringify(items) }); const saved=await privateMemory.read(); if(JSON.stringify(saved)!==JSON.stringify(items))throw new Error('memory write not verified'); },
 };
 const key = (s: string) => s.trim().toLocaleLowerCase('tr-TR').normalize('NFC');
 const SECRET = /şifre|sifre|parola|password|passcode|iban|cvv|otp|pin kod|doğrulama kod|dogrulama kod|kart numara|kimlik numara|tc kimlik|api anahtar|api key|token|(?:\d[ -]?){9,}/iu;

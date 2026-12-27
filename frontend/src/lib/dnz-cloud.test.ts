@@ -47,3 +47,33 @@ it('routes only explicitly scoped repair commands',()=>{
  expect(cloudRequest('GitHub hatayı düzelt: dnz/generated-0123456789abcdef')).toEqual({kind:'github_repair',prompt:'dnz/generated-0123456789abcdef'});
  expect(cloudRequest('GitHub hatayı düzelt: main')).toBeNull();
 });
+
+it('routes proof lookup to the original scoped branch only',()=>{
+ expect(cloudRequest('GitHub onarım sonucu: dnz/generated-0123456789abcdef')).toEqual({kind:'github_repair_status',prompt:'dnz/generated-0123456789abcdef'});
+ expect(cloudRequest('GitHub onarım sonucu: main')).toBeNull();
+});
+
+it('routes bounded new operations, never arbitrary shell',()=>{
+ expect(cloudRequest('Bulutta uygulama yap: bütçe hesaplayıcı')?.kind).toBe('app');
+ expect(cloudRequest('İnternette araştır: Godot')?.kind).toBe('web_search');
+ expect(cloudRequest('Play Console bağlantı durumu')?.kind).toBe('play_status');
+ expect(cloudRequest('GitHub projeyi denetle: main')).toBeNull();
+ expect(cloudRequest('GitHub projeyi denetle: dnz/generated-0123456789abcdef')?.kind).toBe('github_inspect');
+});
+
+it('routes scoped Python projects and status lookups',()=>{
+ expect(cloudRequest("GitHub'da Python projesi oluştur: hesaplama")?.kind).toBe('python_project');
+ expect(cloudRequest("GitHub Python test durumu: dnz/python-0123456789abcdef")?.kind).toBe('python_status');
+ expect(cloudRequest("GitHub Python test durumu: main")).toBeNull();
+});
+
+it('routes explicit Python repair and proof commands',()=>{
+ expect(cloudRequest('GitHub Python projesini onar: dnz/python-0123456789abcdef')?.kind).toBe('python_repair');
+ expect(cloudRequest('GitHub Python onarım sonucu: dnz/python-0123456789abcdef')?.kind).toBe('python_repair_status');
+ expect(cloudRequest('GitHub Python projesini onar: main')).toBeNull();
+});
+
+it('routes exact Android build lookups only',()=>{
+ expect(cloudRequest('GitHub Android derleme durumu: dnz/app-0123456789abcdef')?.kind).toBe('android_status');
+ expect(cloudRequest('GitHub Android derleme durumu: main')).toBeNull();
+});

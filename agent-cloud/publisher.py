@@ -48,3 +48,17 @@ if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("bundle");p.add_argument("--upload",action="store_true");a=p.parse_args()
     try:print(json.dumps(draft(a.bundle,os.environ["DNZ_PLAY_PACKAGE"],os.environ["DNZ_PLAY_SHA256"],os.getenv("DNZ_PLAY_ACCESS_TOKEN",""),a.upload)))
     except Exception:raise SystemExit("Draft operation failed or is not configured. No publication requested.")
+
+def version_status(send=transport):
+    """Explicit read-only check of one operator-configured already-uploaded bundle."""
+    package=os.getenv("DNZ_PLAY_PACKAGE","");version=os.getenv("DNZ_PLAY_VERSION_CODE","");token=os.getenv("DNZ_PLAY_ACCESS_TOKEN","")
+    if not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){2,}",package) or not re.fullmatch(r"[1-9][0-9]{0,9}",version) or int(version)>2100000000 or not token:
+        return {"status":"not_configured","published":False}
+    from urllib.error import HTTPError
+    try:
+        response=send("GET",API+quote(package,safe="")+"/generatedApks/"+version,token)
+        if not isinstance(response.get("generatedApks"),list):return {"status":"unverified","published":False}
+        return {"status":"metadata_verified","package":package,"version_code":int(version),"signing_groups":len(response["generatedApks"]),"publication_verified":False}
+    except HTTPError as e:
+        if e.code in (401,403,404):return {"status":"access_or_version_unavailable","published":False}
+        raise

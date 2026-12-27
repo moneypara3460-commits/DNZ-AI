@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
-import { draftWithConfiguredBrains, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
-import { runCloud, cloudConnected } from './dnz-cloud';
+import { draftWithConfiguredBrains, draftPythonWithPhone, draftAndroidWithPhone, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
+import { pairedPcStatus } from './phone';
+import { utilityRequest,utilityHtml,capabilityText } from './dnz-jarvis';
+import { runCloud, cloudConnected, submitPhonePython, submitPhoneAndroid } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
@@ -24,6 +26,7 @@ export function naturalPhonePlan(input: string): TaskPlan | null {
     else if (/^(?:ışığı kapat|feneri söndür)$/iu.test(p)) c = {action:'torch',number:0};
     else if (/^(?:sesi yarıya (?:indir|getir|ayarla)|sesi yarım yap)$/iu.test(p)) c = {action:'volume',number:50};
     else if (/^(?:telefonun şarjı kaç|şarjım ne kadar|pilim ne kadar|ne kadar şarjım kaldı)$/iu.test(p)) c = {action:'battery'};
+    else if (/^whatsapp(?:['’]?ı|['’]?i|['’]?a)?(?: uygulamasını)? aç$/iu.test(p)) c = {action:'open',text:'WhatsApp'};
     else if (/^(?:galeri(?:yi)?|fotoğraflar(?:ı)?)(?: uygulamasını)? aç$/iu.test(p)) c = {action:'open',text:'Fotoğraflar'};
     else {
       const yt = part.match(/^youtube(?:'da|’da|da| da|'a|’a|a)?\s+(?:gir\s+)?(.{2,90}?)\s+(?:şarkısını\s+|videosunu\s+)?(?:bul|ara|aç|oynat|çal)$/iu);
@@ -61,6 +64,35 @@ async function generateCode(request:string,signal:AbortSignal):Promise<string|nu
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
   const clean=stripDnz(input);
+  const phoneAndroid=clean.match(/^telefon modeliyle android uygulaması oluştur\s*:\s*(.{2,400})$/iu);
+  if(phoneAndroid){
+    if(!cloudConnected())return 'Önce Bulut bağlantısını doğrula.';
+    const draft=await draftAndroidWithPhone(phoneAndroid[1].trim(),signal);
+    if(!draft.source||signal.aborted)return draft.attempts+' model denemesinde geçerli hesaplama uygulaması tasarımı alınamadı. APK oluşturulmadı.';
+    return submitPhoneAndroid(draft.source,signal);
+  }
+  const phonePython=clean.match(/^telefon modeliyle python projesi oluştur\s*:\s*(.{2,400})$/iu);
+  if(phonePython){
+    if(!cloudConnected())return 'Önce Bulut bağlantısını doğrula.';
+    const draft=await draftPythonWithPhone(phonePython[1].trim(),signal);
+    if(!draft.source||signal.aborted){
+      if(draft.reason==='no_models')return 'Kullanılabilir ücretsiz model bulunamadı. Ayarlardan ücretsiz model bağlantısını veya Gemma durumunu kontrol et.';
+      if(draft.reason==='aborted')return 'Kaynak üretimi iptal edildi veya istek desteklenmiyor.';
+      return draft.attempts+' model denemesi: '+(draft.reason==='invalid_response'?'Geçerli Python proje biçimi alınamadı.':'Model bağlantısı veya yanıt süresi başarısız.')+' GitHub projesi oluşturulmadı.';
+    }
+    return submitPhonePython(draft.source,signal);
+  }
+  if(/^bilgisayar bağlantı durumu[.!]?$/iu.test(clean))return pairedPcStatus(signal);
+  if(/^türkçe ses testi[.!]?$/iu.test(clean))return 'Merhaba, ben DNZ AI. Bugün birlikte yeni bir şeyler geliştirebiliriz. Bu, cihazındaki Türkçe ses motorunun deneme cümlesidir.';
+  if(/^sistem yetenekleri[.!]?$/iu.test(clean))return capabilityText();
+  const utility=utilityRequest(clean);
+  if(utility){
+    if(signal.aborted)return null;
+    try{
+      const r=await invoke<{said?:string;ok?:boolean}>('plugin:ultroncommand|run',{action:'agentsave',text:JSON.stringify({kind:'app',content:utilityHtml(utility)}),lang:'tr-TR'});
+      return r.ok?'Çevrimdışı HTML uygulama prototipi kaydedildi. Son projeyi paylaş komutuyla açabilirsin. APK değil; cihaz çalışma testi yapılmadı.':r.said||'Dosya kaydedilemedi.';
+    }catch{return 'Uygulama dosyası kaydedilemedi.';}
+  }
   if(/^(?:varsayılan asistan (?:ol|ayarları)|asistan rolünü aç|sistem asistanı ol)[.!]*$/iu.test(clean)){
     const r=await invoke<{said?:string}>('plugin:ultroncommand|run',{action:'assistantrole',lang:'tr-TR'}).catch(()=>null);
     return r?.said||'Asistan seçim ekranı açılamadı.';

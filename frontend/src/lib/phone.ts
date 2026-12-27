@@ -170,8 +170,8 @@ export async function listenOnce(lang: string): Promise<string> {
   return r?.text ?? '';
 }
 
-export async function speakNative(text: string, lang: string): Promise<void> {
-  await invoke('plugin:ultronvoice|speak', { text, lang });
+export async function speakNative(text: string, lang: string, rate=1): Promise<void> {
+  await invoke('plugin:ultronvoice|speak', { text, lang, rate: Math.max(0.8,Math.min(1.2,Number.isFinite(rate)?rate:1)) });
 }
 
 export function stopNative(): void {
@@ -199,6 +199,12 @@ export type Cam = 'back' | 'front' | 'both';
 
 /** "open the front camera", "use both cameras", "flip the camera", "exit vision": which one, or null. */
 export function cameraCommand(said: string, now: Cam): Cam | 'on' | 'off' | null {
+  const tr=said.trim().toLocaleLowerCase('tr-TR').replace(/^(?:dnz(?: ai)?|deniz)[,:\s]+/u,'').replace(/[.!]+$/u,'');
+  if(/^(?:kamerayı|görüntüyü) kapat$/u.test(tr))return 'off';
+  if(/^(?:kamerayı|görüntüyü) aç$/u.test(tr))return 'on';
+  if(/^ön kamerayı aç$/u.test(tr))return 'front';
+  if(/^arka kamerayı aç$/u.test(tr))return 'back';
+  if(/^kamerayı değiştir$/u.test(tr))return now==='back'?'front':'back';
   const s = said
     .toLowerCase()
     .replace(/[^a-z ]/g, ' ')
@@ -232,3 +238,14 @@ export function isBlack(px: Uint8ClampedArray): boolean {
 /** What the phone draws: the humanoid only once it can be seen, and never over the camera's buttons. */
 export const shownLook = (look: 'orb' | 'humanoid', ready: boolean, camera: boolean): 'orb' | 'humanoid' =>
   look === 'humanoid' && ready && !camera ? 'humanoid' : 'orb';
+
+/** Explicit connection check only: does not sync chat, fetch credentials or dispatch PC tools. */
+export async function pairedPcStatus(signal:AbortSignal):Promise<string>{
+ const {address,key,standalone}=loadLink();
+ const safe=parseTailnetAddress(address);
+ if(standalone||!safe||!key)return 'Yetkili bilgisayar eşleştirilmemiş veya cihaz modu açık.';
+ try{
+  const r=await fetch(safe+'/v1/ultron/phone',{headers:{'X-Ultron-Phone':key},redirect:'error',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
+  return r.ok?'Yetkili bilgisayar bağlantısı yanıt verdi. Uzaktan işlem çalıştırılmadı.':'Bilgisayar bağlantısı doğrulanamadı.';
+ }catch{return 'Bilgisayara ulaşılamadı.';}
+}

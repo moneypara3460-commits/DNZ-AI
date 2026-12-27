@@ -16,3 +16,12 @@ it('requires a ready local model and never invokes a cloud fallback', async () =
   expect(vi.mocked(answer).mock.calls[0]?.[0]).toEqual({ name: 'Gemma' });
   expect(vi.mocked(answer).mock.calls[0]?.[2]).toBe('data:image/jpeg;base64,abc');
 });
+
+it('requests an explicit one-frame capture and keeps analysis local',async()=>{
+ vi.mocked(gemmaState).mockResolvedValue({state:'ready',done:1,lowMemory:false});
+ vi.mocked(invoke).mockResolvedValue({image:'abc'});
+ vi.mocked(answer).mockImplementation(async function*(){yield 'Yerel kare';});
+ expect(await analyzeSelectedScreen('',new AbortController().signal,true)).toBe('Yerel kare');
+ expect(invoke).toHaveBeenLastCalledWith('plugin:ultronbrain|screenlive');
+ expect(vi.mocked(answer).mock.lastCall?.[0]).toEqual({name:'Gemma'});
+});

@@ -40,6 +40,7 @@ class ListenArgs {
 class SpeakArgs {
     var text: String = ""
     var lang: String = "tr-TR"
+    var rate: Double = 1.0
 }
 
 @InvokeArg
@@ -200,7 +201,8 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                     return@runOnUiThread
                 }
             }
-            t.setSpeechRate(if (locale.language == "tr") 0.95f else 1.0f)
+            val rate = if (args.rate.isFinite()) args.rate.coerceIn(0.8,1.2).toFloat() else 1.0f
+            t.setSpeechRate(if (locale.language == "tr") 0.95f * rate else rate)
             val id = UUID.randomUUID().toString()
             speaking[id] = invoke
             if (t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.ERROR) {
