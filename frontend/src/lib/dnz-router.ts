@@ -82,14 +82,70 @@ async function collect(selected:Route[],messages:Msg[],signal:AbortSignal,max:nu
  return null;
 }
 
-export async function draftPythonWithPhone(request:string,signal:AbortSignal):Promise<string|null>{
- if(PRIVATE.test(request)||signal.aborted||request.length>400)return null;
- const state=await gemmaState();
- const messages:Msg[]=[{role:'system',content:'Return ONLY a JSON object with exactly three keys main.py, test_main.py, README.md, values complete text files. Create a small offline pure Python utility and substantive unittest, no IO/network/credentials/dynamic code/OS calls. Imports only main, unittest, math, decimal, statistics, fractions, collections, itertools, functools, re, datetime, typing, dataclasses, enum, bisect, heapq, operator, random, string, calendar, json. No introspection or dunder attributes. Never claim tests ran.'},{role:'user',content:request}];
- const result=await collect(routes(loadLink(),pcKeys(),messages,null,state.state==='ready',{max_tokens:2500}),messages,signal,36000);
- if(!result)return null;
- try{const parsed=JSON.parse(result.text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
- if(!parsed||Object.keys(parsed).sort().join(',')!=='README.md,main.py,test_main.py'||!Object.values(parsed).every(v=>typeof v==='string'&&v.length>0&&new TextEncoder().encode(v).length<=12000))return null;
- return JSON.stringify(parsed);
- }catch{return null;}
+/** Accept a complete exact project object, including common model prose/fences.
+ *  Never fill missing files, repair JSON heuristically, or execute its contents. */
+export function parsePythonProject(raw:string):string|null{
+ if(raw.length>40000)return null;
+ const candidates=[raw.trim()];
+ for(const m of raw.matchAll(/\x60\x60\x60(?:json)?[ \t]*\r?\n([\s\S]*?)\x60\x60\x60/gi)){
+  if(candidates.length>=6)break;
+  candidates.push(m[1].trim());
+ }
+ // Find a balanced JSON object while respecting escaped quotes and braces inside strings.
+ const start=raw.indexOf('{');
+ if(start>=0){
+  let depth=0,inString=false,escaped=false;
+  for(let i=start;i<raw.length;i++){
+   const c=raw[i];
+   if(inString){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')inString=false;continue;}
+   if(c==='"')inString=true;
+   else if(c==='{')depth++;
+   else if(c==='}'&&--depth===0){candidates.push(raw.slice(start,i+1));break;}
+  }
+ }
+ const valid=new Set<string>();
+ for(const text of candidates){
+  try{
+   const p=JSON.parse(text);
+   if(!p||Array.isArray(p)||typeof p!=='object'||Object.keys(p).sort().join(',')!=='README.md,main.py,test_main.py')continue;
+   if(!Object.values(p).every(v=>typeof v==='string'&&v.trim().length>0&&new TextEncoder().encode(v).length<=12000&&!v.includes('\0')))continue;
+   valid.add(JSON.stringify({'main.py':p['main.py'],'test_main.py':p['test_main.py'],'README.md':p['README.md']}));
+  }catch{/* try another complete candidate */}
+ }
+ return valid.size===1?[...valid][0]:null;
+}
+type PythonDraft={source:string|null;reason:'ok'|'no_models'|'invalid_response'|'unavailable'|'aborted';attempts:number};
+export async function draftPythonWithPhone(request:string,signal:AbortSignal):Promise<PythonDraft>{
+ if(PRIVATE.test(request)||signal.aborted||request.length>400)return {source:null,reason:'aborted',attempts:0};
+ const state=await gemmaState(),link=loadLink();
+ const messages:Msg[]=[{role:'system',content:'Return ONLY one valid JSON object with exactly three keys main.py, test_main.py, README.md, values complete text files. Example shape: {"main.py":"def add(a,b):\n    return a+b\n","test_main.py":"import unittest\nfrom main import add\nclass TestAdd(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2,3),5)\n","README.md":"# Example"}. Build the requested utility, not the example. Keep the project short. No IO/network/credentials/dynamic code/OS calls. Imports only main, unittest, math, decimal, statistics, fractions, collections, itertools, functools, re, datetime, typing, dataclasses, enum, bisect, heapq, operator, random, string, calendar, json. Never claim tests ran.'},{role:'user',content:request}];
+ const all=routes(link,pcKeys(),messages,null,state.state==='ready',{max_tokens:3000});
+ // This task can make several attempts, so exclude paid/custom routes even when selected.
+ const free=all.filter(route=>!('url' in route)||(
+  route.name==='NVIDIA'||route.name==='Google'||(route.name==='OpenRouter'&&typeof route.body.model==='string'&&route.body.model.endsWith(':free'))
+ ));
+ const selected:Route[]=[];
+ // Prefer a diversity of configured providers, including the ready local model.
+ const seen=new Set<string>();
+ for(const route of free){if(!seen.has(route.name)){selected.push(route);seen.add(route.name);}}
+ for(const route of free){if(!selected.includes(route))selected.push(route);}
+ if(!selected.length)return {source:null,reason:'no_models',attempts:0};
+ const budget=AbortSignal.any([signal,AbortSignal.timeout(115000)]);
+ let attempts=0,invalid=false;
+ for(const route of selected.slice(0,4)){
+  if(budget.aborted)break;
+  attempts++;
+  try{
+   let text='';
+   const deadline=AbortSignal.any([budget,AbortSignal.timeout(28000)]);
+   for await(const delta of answer(route,messages,null,deadline)){
+    text+=delta;if(text.length>40000)throw Error('response too large');
+   }
+   if(deadline.aborted)continue;
+   const source=parsePythonProject(text);
+   if(source&&!signal.aborted)return {source,reason:'ok',attempts};
+   invalid=true;
+  }catch{/* try next configured route, without exposing raw provider errors */}
+ }
+ return {source:null,reason:signal.aborted?'aborted':invalid?'invalid_response':'unavailable',attempts};
 }

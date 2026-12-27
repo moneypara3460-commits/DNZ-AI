@@ -67,9 +67,13 @@ export async function runAgent(input:string, signal:AbortSignal):Promise<string|
   const phonePython=clean.match(/^telefon modeliyle python projesi oluştur\s*:\s*(.{2,400})$/iu);
   if(phonePython){
     if(!cloudConnected())return 'Önce Bulut bağlantısını doğrula.';
-    const source=await draftPythonWithPhone(phonePython[1].trim(),signal);
-    if(!source||signal.aborted)return 'Telefon modeli geçerli Python kaynak taslağı oluşturamadı.';
-    return submitPhonePython(source,signal);
+    const draft=await draftPythonWithPhone(phonePython[1].trim(),signal);
+    if(!draft.source||signal.aborted){
+      if(draft.reason==='no_models')return 'Kullanılabilir ücretsiz model bulunamadı. Ayarlardan ücretsiz model bağlantısını veya Gemma durumunu kontrol et.';
+      if(draft.reason==='aborted')return 'Kaynak üretimi iptal edildi veya istek desteklenmiyor.';
+      return draft.attempts+' model denemesi: '+(draft.reason==='invalid_response'?'Geçerli Python proje biçimi alınamadı.':'Model bağlantısı veya yanıt süresi başarısız.')+' GitHub projesi oluşturulmadı.';
+    }
+    return submitPhonePython(draft.source,signal);
   }
   if(/^bilgisayar bağlantı durumu[.!]?$/iu.test(clean))return pairedPcStatus(signal);
   if(/^türkçe ses testi[.!]?$/iu.test(clean))return 'Merhaba, ben DNZ AI. Bugün birlikte yeni bir şeyler geliştirebiliriz. Bu, cihazındaki Türkçe ses motorunun deneme cümlesidir.';
