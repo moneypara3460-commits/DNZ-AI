@@ -452,6 +452,34 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    // Android asks for screen-sharing consent on every one-shot capture.
+    @Command
+    fun screenlive(invoke: Invoke) {
+        activity.runOnUiThread {
+            if (android.os.Build.VERSION.SDK_INT < 29 || !activity.hasWindowFocus()) {
+                invoke.reject("DNZ AI ön planda olmalı ve Android 10 veya üzeri gerekir.")
+            } else {
+                try {
+                    val manager = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    startActivityForResult(invoke, manager.createScreenCaptureIntent(), "screenLiveApproved")
+                } catch (_: Exception) { invoke.reject("Ekran paylaşımı açılamadı.") }
+            }
+        }
+    }
+
+    @ActivityCallback
+    fun screenLiveApproved(invoke: Invoke, result: ActivityResult) {
+        val consent = result.data
+        if (result.resultCode != Activity.RESULT_OK || consent == null) return invoke.reject("Ekran paylaşımı onaylanmadı.")
+        if (!ScreenCaptureService.reserve { image ->
+            if (image == null) invoke.reject("Ekran görüntüsü alınamadı veya paylaşım durduruldu.")
+            else invoke.resolve(JSObject().apply { put("image",image) })
+        }) return invoke.reject("Bir ekran paylaşımı zaten sürüyor.")
+        try {
+            activity.startForegroundService(Intent(activity, ScreenCaptureService::class.java).putExtra("consent",consent))
+        } catch (_: Exception) { ScreenCaptureService.deliver(null) }
+    }
+
     // One user-selected image only. No storage permission and no persistent image cache.
     @Command
     fun screenpick(invoke: Invoke) {

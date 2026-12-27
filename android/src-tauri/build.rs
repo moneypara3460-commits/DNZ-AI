@@ -26,6 +26,7 @@ fn main() {
                     "vaultget",
                     "vaultset",
                     "screenpick",
+                    "screenlive",
                     "memoryget",
                     "memoryset",
                 ]),

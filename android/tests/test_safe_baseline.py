@@ -72,6 +72,18 @@ class SafeBaseline(unittest.TestCase):
         self.assertIn('applicationId = "com.ultron.phone.agentlab"', (MAIN.parents[1] / "build.gradle.kts").read_text())
         self.assertNotIn("BIND_ACCESSIBILITY_SERVICE", (MAIN / "AndroidManifest.xml").read_text())
 
+    def test_single_frame_projection_scope(self):
+        manifest=ET.parse(MAIN / "AndroidManifest.xml")
+        service=next(s for s in manifest.findall(".//service") if s.get(NS+"name")==".ScreenCaptureService")
+        self.assertEqual(service.get(NS+"exported"),"false")
+        self.assertEqual(service.get(NS+"foregroundServiceType"),"mediaProjection")
+        source=(MAIN/"java/com/ultron/phone/ScreenCaptureService.kt").read_text()
+        for marker in ("START_NOT_STICKY","startForeground","registerCallback","12000","stopSelf()","projection?.stop()"):
+            self.assertIn(marker,source)
+        for forbidden in ("HttpURLConnection","FileOutputStream","AccessibilityService"):
+            self.assertNotIn(forbidden,source)
+        self.assertIn("createScreenCaptureIntent()", (MAIN/"java/com/ultron/phone/BrainPlugin.kt").read_text())
+
     def test_model_transfer_is_verified(self):
         source = (MAIN / "java/com/ultron/phone/BrainPlugin.kt").read_text()
         build = (ROOT / "android/src-tauri/build.rs").read_text()

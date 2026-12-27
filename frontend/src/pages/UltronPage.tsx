@@ -924,7 +924,7 @@ export function UltronPage() {
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = /[\u0900-\u097f]/.test(text);
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
-        if (onPhone()) return void speakNative(s.lang === 'tr-TR' ? text.replace(/https:\/\/[^\s]+/g,'bağlantı ekranda') : text, hindi && s.lang !== 'tr-TR' ? 'hi-IN' : s.lang).catch((e) => {
+        if (onPhone()) return void speakNative(s.lang === 'tr-TR' ? text.replace(/https:\/\/[^\s]+/g,'bağlantı ekranda') : text, hindi && s.lang !== 'tr-TR' ? 'hi-IN' : s.lang, s.rate).catch((e) => {
           setLog((l) => [...l, { role: 'system', text: `Seslendirme: ${(e as Error)?.message ?? e}` }]);
         }).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
@@ -1481,7 +1481,7 @@ export function UltronPage() {
     void stopRecorder();
     void respond(t);
   };
-  const askScreen = async (question: string) => {
+  const askScreen = async (question: string, live=false) => {
     if (!onPhone() || isSynced()) return;
     interrupt();
     phoneEarsRef.current = false;
@@ -1492,10 +1492,10 @@ export function UltronPage() {
     abortRef.current = abort;
     setLocal(true);
     setSheet('chat');
-    say({ role: 'user', text: 'Seçilen ekran görüntüsünü cihazda analiz et. ' + question.trim().slice(0, 400) });
-    say({ role: 'system', text: 'Yalnızca paylaşmak istediğin görüntüyü seç. Hassas bilgileri önce kırp. Görsel buluta gönderilmez.' });
+    say({ role: 'user', text: (live?'Onaylı tek ekran karesini cihazda analiz et. ':'Seçilen ekran görüntüsünü cihazda analiz et. ') + question.trim().slice(0, 400) });
+    say({ role: 'system', text: live?'Android paylaşım ekranında yalnızca incelemek istediğin uygulamayı seç. Tek kare alınır, paylaşım kapanır. Görsel buluta gönderilmez.':'Yalnızca paylaşmak istediğin görüntüyü seç. Hassas bilgileri önce kırp. Görsel buluta gönderilmez.' });
     go('thinking');
-    const result = await analyzeSelectedScreen(question, abort.signal).catch(() => 'Görsel analizi başarısız.');
+    const result = await analyzeSelectedScreen(question, abort.signal, live).catch(() => 'Görsel analizi başarısız.');
     if (runId !== runIdRef.current || abort.signal.aborted) return;
     if (result) say({ role: 'ultron', text: result });
     abortRef.current = null;

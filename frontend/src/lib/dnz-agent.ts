@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { draftWithConfiguredBrains, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
+import { pairedPcStatus } from './phone';
 import { utilityRequest,utilityHtml,capabilityText } from './dnz-jarvis';
 import { runCloud, cloudConnected } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
@@ -63,6 +64,8 @@ async function generateCode(request:string,signal:AbortSignal):Promise<string|nu
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
   const clean=stripDnz(input);
+  if(/^bilgisayar bağlantı durumu[.!]?$/iu.test(clean))return pairedPcStatus(signal);
+  if(/^türkçe ses testi[.!]?$/iu.test(clean))return 'Merhaba, ben DNZ AI. Bugün birlikte yeni bir şeyler geliştirebiliriz. Bu, cihazındaki Türkçe ses motorunun deneme cümlesidir.';
   if(/^sistem yetenekleri[.!]?$/iu.test(clean))return capabilityText();
   const utility=utilityRequest(clean);
   if(utility){

@@ -1,14 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { answer, gemmaState } from './brain';
 
-/** Explicit picker only. No screen recording, cloud fallback, history or tool execution. */
-export async function analyzeSelectedScreen(question: string, signal: AbortSignal): Promise<string> {
+/** Explicit picker or single consented projection frame. No cloud fallback, history or tool execution. */
+export async function analyzeSelectedScreen(question: string, signal: AbortSignal, live=false): Promise<string> {
   if (signal.aborted) return '';
   if ((await gemmaState()).state !== 'ready') return 'Ekran analizi için cihazdaki Gemma modelini hazırla.';
   if (signal.aborted) return '';
-  const picked = await invoke<{ image?: string }>('plugin:ultronbrain|screenpick').catch(() => null);
+  const picked = await invoke<{ image?: string }>(live?'plugin:ultronbrain|screenlive':'plugin:ultronbrain|screenpick').catch(() => null);
   if (signal.aborted) return '';
-  if (!picked?.image || picked.image.length > 4_000_000) return 'Görsel seçilmedi veya okunamadı.';
+  if (!picked?.image || picked.image.length > 4_000_000) return live?'Ekran paylaşımı iptal edildi veya kare alınamadı.':'Görsel seçilmedi veya okunamadı.';
   const both = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
   let result = '';
   try {
