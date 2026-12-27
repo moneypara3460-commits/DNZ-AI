@@ -73,6 +73,6 @@ def project_inventory(send=request):
     for row in rows:
         name=row.get("name","")
         sha=row.get("commit",{}).get("sha","")
-        if re.fullmatch(r"dnz/generated-[a-f0-9]{16}",name) and re.fullmatch(r"[a-f0-9]{40}",sha):
+        if re.fullmatch(r"dnz/(?:generated|python)-[a-f0-9]{16}",name) and re.fullmatch(r"[a-f0-9]{40}",sha):
             result.append({"branch":name,"commit":sha})
     return {"projects":result[:30],"partial":len(rows)>=100 or len(result)>30,"storage":"GitHub branch refs; not chat history"}

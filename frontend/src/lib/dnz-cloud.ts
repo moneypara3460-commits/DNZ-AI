@@ -20,8 +20,10 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob=readReceipts(origin)[0]?.id||'';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status';prompt:string}|null{
  const t=text.trim();
+ const pyStatus=t.match(/^github python test durumu\s*:\s*(dnz\/python-[a-f0-9]{16})$/iu);
+ if(pyStatus)return {kind:'python_status',prompt:pyStatus[1].toLowerCase()};
  const audit=t.match(/^github projeyi denetle\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
  if(audit)return {kind:'github_inspect',prompt:audit[1].toLowerCase()};
  const proof=t.match(/^github onarım sonucu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
@@ -33,7 +35,7 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
  if(/^play console bağlantı durumu$/iu.test(t))return {kind:'play_status',prompt:'status'};
  if(/^bulut modelini dene$/iu.test(t))return {kind:'model_probe',prompt:'test'};
- const web=t.match(/^internette araştır\s*:\s*(.{2,250})$/iu);
+ const web=t.match(/^[iİıI]nternette araştır\s*:\s*(.{2,250})$/iu);
  if(web)return {kind:'web_search',prompt:web[1].trim()};
  const app=t.match(/^bulutta uygulama yap\s*:\s*(.{2,400})$/iu);
  if(app)return {kind:'app',prompt:app[1].trim()};
@@ -42,6 +44,8 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  const docs=t.match(/^bulutta belgeleri karşılaştır\s*:\s*(.{2,450})$/iu);
  if(docs)return {kind:'documents',prompt:docs[1].trim()};
  if(/^github (?:depo durumu|bağlantı durumu)$/iu.test(t))return {kind:'github_status',prompt:'status'};
+ const python=t.match(/^github(?:'da|’da|da)\s+python projesi oluştur\s*:\s*(.{2,400})$/iu);
+ if(python)return {kind:'python_project',prompt:python[1].trim()};
  const git=t.match(/^github(?:'da|’da|da)\s+(?:yeni dal oluştur|godot projesi oluştur)\s*:\s*(.{2,400})$/iu);
  if(git)return {kind:'github_branch',prompt:git[1].trim()};
  const godot=t.match(/^(?:bulutta\s+)?(?:godot|3d)\s+oyun\s+(?:yap|oluştur|geliştir)\s*:\s*(.{2,400})$/iu);
@@ -107,6 +111,13 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 export function report(j:Job){
+ if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='python_project'||j.kind==='python_status')){
+  try{const r=JSON.parse(j.result);
+   if(j.kind==='python_project')return 'Python kaynak projesi yeni dala kaydedildi: '+r.branch+'. İzole test henüz doğrulanmadı. GitHub Python test durumu: '+r.branch;
+   if(r.status==='generated_tests_passed')return 'Üretilen birim testleri ağ erişimi olmayan izole ortamda geçti. Bağımsız işlev doğrulaması ve dağıtım yapılmadı. '+(r.evidence_url||'');
+   return 'Python test durumu: '+String(r.status)+(r.run_url?' '+r.run_url:'');
+  }catch{return 'Python sonucu okunamadı.';}
+ }
  if(j.status==='completed'&&j.kind==='app')return 'Bulut uygulama prototipi hazır. Bulut projesini kaydet komutuyla alabilirsin; cihaz testi yapılmadı.';
  if(j.status==='completed'&&typeof j.result==='string'&&['play_status','model_probe','github_inspect'].includes(j.kind||'')){
   try{const r=JSON.parse(j.result);

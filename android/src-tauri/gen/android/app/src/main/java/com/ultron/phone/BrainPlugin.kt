@@ -460,7 +460,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("DNZ AI ön planda olmalı ve Android 10 veya üzeri gerekir.")
             } else {
                 try {
-                    val manager = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    val manager = activity.getSystemService(android.media.projection.MediaProjectionManager::class.java) ?: throw IllegalStateException()
                     startActivityForResult(invoke, manager.createScreenCaptureIntent(), "screenLiveApproved")
                 } catch (_: Exception) { invoke.reject("Ekran paylaşımı açılamadı.") }
             }

@@ -49,6 +49,7 @@ class ScreenCaptureService : Service() {
     private var reader: ImageReader? = null
     private var ended = false
     private var started = false
+    private var captured = false
     private val callback = object : MediaProjection.Callback() {
         override fun onStop() { finish(null) }
     }
@@ -65,7 +66,7 @@ class ScreenCaptureService : Service() {
             if (Build.VERSION.SDK_INT < 29 || intent == null || result == null) {
                 finish(null); return START_NOT_STICKY
             }
-            val manager = getSystemService(NotificationManager::class.java)
+            val manager = getSystemService(NotificationManager::class.java) ?: throw IllegalStateException()
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "DNZ ekran paylaşımı", NotificationManager.IMPORTANCE_LOW))
             val stop = PendingIntent.getService(this, 1, Intent(this, ScreenCaptureService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val notice = Notification.Builder(this, CHANNEL)
@@ -78,10 +79,11 @@ class ScreenCaptureService : Service() {
             startForeground(NOTICE, notice, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             @Suppress("DEPRECATION")
             val consent = intent.getParcelableExtra<Intent>("consent") ?: throw IllegalArgumentException()
-            val p = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, consent) ?: throw IllegalStateException()
+            val projectionManager = getSystemService(MediaProjectionManager::class.java) ?: throw IllegalStateException()
+            val p = projectionManager.getMediaProjection(Activity.RESULT_OK, consent) ?: throw IllegalStateException()
             projection = p
             p.registerCallback(callback, handler)
-            val wm = getSystemService(WindowManager::class.java)
+            val wm = getSystemService(WindowManager::class.java) ?: throw IllegalStateException()
             @Suppress("DEPRECATION")
             val metrics = android.util.DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }
             val scale = minOf(1f, 1600f / maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1))
@@ -94,7 +96,7 @@ class ScreenCaptureService : Service() {
             // Drain preview frames; acquire a single frame after the share target becomes visible.
             val start = android.os.SystemClock.elapsedRealtime()
             images.setOnImageAvailableListener({ source ->
-                if (!ended) {
+                if (!ended && !captured) {
                     try {
                         source.acquireLatestImage()?.use { frame ->
                             if (android.os.SystemClock.elapsedRealtime() - start >= 2500) {
@@ -108,6 +110,7 @@ class ScreenCaptureService : Service() {
                                         val out = ByteArrayOutputStream()
                                         if (!cropped.compress(Bitmap.CompressFormat.JPEG, 82, out) || out.size() > 3_000_000) throw IllegalStateException()
                                         val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                                        captured = true
                                         // Do not close the reader while an acquired image is in use.
                                         handler.post { finish(encoded) }
                                     } finally { if (cropped !== padded) cropped.recycle() }

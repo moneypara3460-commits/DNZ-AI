@@ -4,6 +4,7 @@ from browser_reader import allowed_url, read_public_page, compare_documents, web
 from game_pipeline import make_game
 from app_builder import make_app
 from publisher import version_status
+from python_builder import make_python, python_status
 from godot_builder import generate as generate_godot
 from github_tool import status as github_status, make_branch as github_branch, build_status, project_inventory
 from repair import repair_branch, verify_repair
@@ -15,7 +16,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -60,6 +61,9 @@ def model_answer(prompt, system):
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def execute(kind,prompt):
+    if kind=="python_project":
+        return json.dumps(make_python(prompt,lambda p:model_answer(p,"Return only valid JSON with exactly three keys: main.py, test_main.py, README.md; values are complete UTF-8 text files (max 6000 characters each). Build a basic offline pure Python utility for the user's request and at least one substantive unittest. No network, files, shell, OS, external libraries, dynamic imports, credentials, destructive actions, or arbitrary execution. Allowed imports: main, unittest, math, decimal, statistics, fractions, collections, itertools, functools, re, datetime, typing, dataclasses, enum, bisect, heapq, operator, random, string, calendar, json. Use no dunder attributes or introspection. Do not claim tests executed.")),ensure_ascii=False)
+    if kind=="python_status":return json.dumps(python_status(prompt),ensure_ascii=False)
     if kind=="app":
         designer=None
         if os.getenv("DNZ_MODEL_API_KEY") and os.getenv("DNZ_MODEL_NAME"):
@@ -115,8 +119,9 @@ def init():
 def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
-    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair','github_repair_status','github_inspect') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
+    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair','github_repair_status','github_inspect','python_status') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
     if k in ("github_build","github_repair","github_repair_status","github_inspect") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
+    if k=="python_status" and not re.fullmatch(r"dnz/python-[a-f0-9]{16}",p):raise ValueError("invalid Python branch")
     if k=="web_search" and len(p)>250:raise ValueError("query length")
     if k=="documents":
         urls=[u.strip() for u in p.split("|")]

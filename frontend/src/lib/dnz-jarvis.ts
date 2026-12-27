@@ -18,7 +18,7 @@ export function utilityHtml(kind:'checklist'|'calculator'):string{
 }
 export const capabilityText=()=>[
  'DNZ JARVIS V2 test sürümü. Yeteneğin varlığı gerçek cihaz testinin yerine geçmez.',
- 'ENGINEER: 2D/3D oyun, doğrulanmış model tasarımlı hesaplama uygulamaları ve kaynak kod taslağı; genel amaçlı otonom programcı değil.',
+ 'ENGINEER: 2D/3D oyun, doğrulanmış model tasarımlı hesaplama uygulamaları ve kaynak kod taslağı; izole Python kaynak ve test hattı; her tür yazılımı bağımsız geliştiremez.',
  'REPAIR: yalnız bilinen üç kaynak hatası; ayrı aday dal ve CI sorgusu.',
  'VISION: seçilen görsel veya Android onaylı tek ekran karesi yerel analiz; sürekli izleme yok.',
  'CONTROL: açıkça istenen destekli Android komutları; sınırsız dokunma yok.',

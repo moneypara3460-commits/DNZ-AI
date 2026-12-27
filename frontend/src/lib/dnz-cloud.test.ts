@@ -60,3 +60,9 @@ it('routes bounded new operations, never arbitrary shell',()=>{
  expect(cloudRequest('GitHub projeyi denetle: main')).toBeNull();
  expect(cloudRequest('GitHub projeyi denetle: dnz/generated-0123456789abcdef')?.kind).toBe('github_inspect');
 });
+
+it('routes scoped Python projects and status lookups',()=>{
+ expect(cloudRequest("GitHub'da Python projesi oluştur: hesaplama")?.kind).toBe('python_project');
+ expect(cloudRequest("GitHub Python test durumu: dnz/python-0123456789abcdef")?.kind).toBe('python_status');
+ expect(cloudRequest("GitHub Python test durumu: main")).toBeNull();
+});
