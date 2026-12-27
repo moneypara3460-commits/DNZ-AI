@@ -4,7 +4,7 @@ from browser_reader import allowed_url, read_public_page, compare_documents
 from game_pipeline import make_game
 from godot_builder import generate as generate_godot
 from github_tool import status as github_status, make_branch as github_branch, build_status, project_inventory
-from repair import repair_branch
+from repair import repair_branch, verify_repair
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode, quote
@@ -13,7 +13,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -64,6 +64,7 @@ def execute(kind,prompt):
         try:provider,_,model=model_config();return json.dumps({"provider":provider,"model":model,"configured":True,"live_test":False})
         except ValueError:return json.dumps({"configured":False,"live_test":False})
     if kind=="godot":return json.dumps({"format":"godot-project","files":generate_godot(prompt),"verification":"source generated; runtime not verified for this request"},ensure_ascii=False)
+    if kind=="github_repair_status":return json.dumps(verify_repair(prompt),ensure_ascii=False)
     if kind=="github_repair":return json.dumps(repair_branch(prompt),ensure_ascii=False)
     if kind=="github_build":return json.dumps(build_status(prompt),ensure_ascii=False)
     if kind=="github_status":return json.dumps(github_status(),ensure_ascii=False)
@@ -93,8 +94,8 @@ def init():
 def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
-    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
-    if k in ("github_build","github_repair") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
+    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=450 or (k not in ('github_build','github_repair','github_repair_status') and SENSITIVE.search(p)) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r): raise ValueError("invalid request")
+    if k in ("github_build","github_repair","github_repair_status") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
     if k=="documents":
         urls=[u.strip() for u in p.split("|")]
         if not 2<=len(urls)<=3 or len(set(urls))!=len(urls) or not all(allowed_url(u) for u in urls):raise ValueError("unsupported documents")

@@ -47,3 +47,8 @@ it('routes only explicitly scoped repair commands',()=>{
  expect(cloudRequest('GitHub hatayı düzelt: dnz/generated-0123456789abcdef')).toEqual({kind:'github_repair',prompt:'dnz/generated-0123456789abcdef'});
  expect(cloudRequest('GitHub hatayı düzelt: main')).toBeNull();
 });
+
+it('routes proof lookup to the original scoped branch only',()=>{
+ expect(cloudRequest('GitHub onarım sonucu: dnz/generated-0123456789abcdef')).toEqual({kind:'github_repair_status',prompt:'dnz/generated-0123456789abcdef'});
+ expect(cloudRequest('GitHub onarım sonucu: main')).toBeNull();
+});

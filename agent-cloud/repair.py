@@ -82,3 +82,35 @@ def repair_branch(branch,send=request,inspect=build_status):
     result=send("POST",root+"/git/refs",token,{"ref":"refs/heads/"+name,"sha":commit})
     if result.get("ref")!="refs/heads/"+name or result.get("object",{}).get("sha")!=commit:raise ValueError("candidate not verified")
     return {**out,"repair_status":"candidate_created","reason":rule,"candidate_branch":name,"candidate_commit":commit,"build_status":"pending_ci","source_preserved":True,"url":"https://github.com/"+repo+"/tree/"+name}
+
+def verify_repair(branch,send=request,inspect=build_status):
+    """Read-only recovery of the candidate for the exact original source revision."""
+    from urllib.error import HTTPError
+    if not re.fullmatch(BRANCH,branch):raise ValueError("invalid branch")
+    repo,token=config()
+    if not status(send)["private"]:raise ValueError("private workspace required")
+    root="/repos/"+repo
+    sha=send("GET",root+"/git/ref/heads/"+branch,token)["object"]["sha"]
+    if not re.fullmatch(SHA,sha):raise ValueError("invalid source commit")
+    name="dnz/generated-"+hashlib.sha256(("dnz-repair-v1:"+sha).encode()).hexdigest()[:16]
+    out={"source_branch":branch,"source_commit":sha,"candidate_branch":name,"repair_status":"unverified"}
+    try:
+        candidate=send("GET",root+"/git/ref/heads/"+name,token)["object"]["sha"]
+        if not re.fullmatch(SHA,candidate):raise ValueError("invalid candidate commit")
+        source=read_files(root,"dnz-generated/"+branch.split("/")[-1],sha,token,send)
+        patch=known_repair(source)
+        if not patch:return {**out,"repair_status":"unknown_source_fault"}
+        rule,fixed=patch
+        meta=send("GET",root+"/git/commits/"+candidate,token)
+        if meta.get("message")!="DNZ REPAIR "+rule+" for "+sha:return {**out,"repair_status":"candidate_mismatch"}
+        actual=read_files(root,"dnz-generated/"+name.split("/")[-1],candidate,token,send)
+        if actual!=fixed:return {**out,"repair_status":"candidate_mismatch"}
+        result=inspect(name,send)
+        if result.get("commit")!=candidate or send("GET",root+"/git/ref/heads/"+branch,token)["object"]["sha"]!=sha:
+            return {**out,"repair_status":"source_changed"}
+        return {**out,"candidate_commit":candidate,"repair_status":"verified_ci" if result["build_status"]=="verified_ci" else result["build_status"],"apk_url":result.get("apk_url"),"run_url":result.get("run_url"),"device_test":"not verified"}
+    except HTTPError as e:
+        if e.code==404:return {**out,"repair_status":"candidate_missing_or_unavailable"}
+        if e.code in (401,403):return {**out,"repair_status":"access_unavailable"}
+        raise
+    except ValueError:return {**out,"repair_status":"candidate_mismatch"}

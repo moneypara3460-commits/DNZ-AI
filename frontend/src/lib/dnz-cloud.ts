@@ -19,8 +19,10 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob='';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status';prompt:string}|null{
  const t=text.trim();
+ const proof=t.match(/^github onarım sonucu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
+ if(proof)return {kind:'github_repair_status',prompt:proof[1].toLowerCase()};
  const repair=t.match(/^github (?:hatayı düzelt|projeyi onar)\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
  if(repair)return {kind:'github_repair',prompt:repair[1].toLowerCase()};
  const build=t.match(/^github derleme durumu\s*:\s*(dnz\/generated-[a-f0-9]{16})$/iu);
@@ -92,6 +94,14 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 export function report(j:Job){
+ if(j.status==='completed'&&j.kind==='github_repair_status'&&typeof j.result==='string'){
+  try{
+   const r=JSON.parse(j.result);
+   if(r.repair_status==='verified_ci')return 'Onarılan kaynak ve derleme doğrulandı. Gerçek telefon testi henüz yapılmadı.'+(typeof r.apk_url==='string'?' İndirme: '+r.apk_url:'');
+   if(r.repair_status==='running')return 'Onarım adayı derleniyor. Başarı henüz doğrulanmadı.';
+   return 'Onarım sonucu doğrulanmadı. Durum: '+String(r.repair_status);
+  }catch{return 'Onarım sonucu okunamadı.';}
+ }
  if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='github_projects'||j.kind==='model_status')){
   try{const r=JSON.parse(j.result);
    if(j.kind==='model_status')return r.configured?'Bulut modeli yapılandırıldı: '+r.provider+' / '+r.model+'. Canlı yanıt testi yapılmadı.':'Bulut modeli henüz yapılandırılmamış.';
@@ -103,7 +113,7 @@ export function report(j:Job){
   try{
    const r=JSON.parse(j.result);
    if(j.kind==='github_repair'){
-    if(r.repair_status==='candidate_created'||r.repair_status==='candidate_exists')return 'Onarım adayı: '+r.candidate_branch+'. Orijinal dal değiştirilmedi. Derleme sonucunu GitHub derleme durumu komutuyla doğrula.';
+    if(r.repair_status==='candidate_created'||r.repair_status==='candidate_exists')return 'Onarım adayı: '+r.candidate_branch+'. Orijinal dal değiştirilmedi. Orijinal dal için GitHub onarım sonucu komutuyla doğrula.';
     return 'Onarım uygulanmadı. '+(r.reason==='verified_ci'?'Proje zaten derleme testini geçmiş.':r.reason==='unknown_source_fault'?'Bilinen kaynak hatası bulunamadı.': 'Neden: '+String(r.reason));
    }
    const labels:Record<string,string>={verified_ci:'Derleme başarılı, test APK hazır.',running:'Derleme devam ediyor.',failed:'Derleme başarısız.',actions_read_unavailable:'GitHub Actions okuma izni eksik veya kaynak erişilemiyor.',not_found:'Bu commit için derleme bulunamadı.',artifact_missing:'APK paketi bulunamadı.'};

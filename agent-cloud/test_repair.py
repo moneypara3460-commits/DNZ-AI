@@ -53,3 +53,35 @@ class RepairTests(unittest.TestCase):
         newfiles=next(b["tree"] for m,p,b in calls if p.endswith("/git/trees"))
         self.assertEqual({x["path"].split("/")[-1]:x["content"] for x in newfiles},generate("uzay zor"))
         self.assertTrue(all(x["path"].startswith("dnz-generated/") for x in newfiles))
+
+    def test_verify_repair_exact_candidate(self):
+        from repair import verify_repair
+        branch="dnz/generated-0123456789abcdef";sha="a"*40;candidate="b"*40
+        name="dnz/generated-"+hashlib.sha256(("dnz-repair-v1:"+sha).encode()).hexdigest()[:16]
+        original=generate("uzay zor")
+        broken={**original,"main.gd":original["main.gd"].replace("extends Node3D","extnds Node3D",1)}
+        blobs={};lists={}
+        for ref,files in ((branch,broken),(name,original)):
+            folder="dnz-generated/"+ref.split("/")[-1]
+            lists[folder]=[]
+            for n,v in files.items():
+                raw=v.encode();h=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+                blobs[h]={"encoding":"base64","content":base64.b64encode(raw).decode()}
+                lists[folder].append({"name":n,"path":folder+"/"+n,"type":"file","size":len(raw),"sha":h})
+        def send(m,p,t,b=None):
+            self.assertEqual(m,"GET")
+            if p.endswith("/repos/test/game"):return {"full_name":"test/game","private":True,"default_branch":"main"}
+            if p.endswith("/ref/heads/"+branch):return {"object":{"sha":sha}}
+            if p.endswith("/ref/heads/"+name):return {"object":{"sha":candidate}}
+            if "/contents/" in p:return lists[p.split("/contents/")[1].split("?")[0]]
+            if "/blobs/" in p:return blobs[p.split("/")[-1]]
+            if p.endswith("/commits/"+candidate):return {"message":"DNZ REPAIR extends_typo for "+sha}
+            raise AssertionError(p)
+        with patch.dict(os.environ,{"DNZ_GITHUB_REPO":"test/game","DNZ_GITHUB_TOKEN":"fake"}):
+            ok=verify_repair(branch,send,lambda b,s:{"commit":candidate,"build_status":"verified_ci","apk_url":"https://github.com/test/game/actions/runs/1/artifacts/2"})
+            self.assertEqual(ok["repair_status"],"verified_ci")
+            self.assertEqual(ok["device_test"],"not verified")
+            stale=verify_repair(branch,send,lambda b,s:{"commit":"c"*40,"build_status":"verified_ci"})
+            self.assertEqual(stale["repair_status"],"source_changed")
+            running=verify_repair(branch,send,lambda b,s:{"commit":candidate,"build_status":"running"})
+            self.assertEqual(running["repair_status"],"running")
