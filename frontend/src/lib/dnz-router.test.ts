@@ -2,7 +2,7 @@ import {expect,it,vi} from 'vitest';
 vi.mock('./brain',()=>({answer:vi.fn(),gemmaState:vi.fn(),routes:vi.fn(),pcKeys:vi.fn()}));
 vi.mock('./phone',()=>({loadLink:vi.fn()}));
 vi.mock('./task-planner',()=>({proposeLocalPlan:vi.fn()}));
-import {groundedCandidates,groundedPlan,planMatches,requestedProvider,parsePythonProject,draftPythonWithPhone} from './dnz-router';
+import {groundedCandidates,groundedPlan,planMatches,requestedProvider,parsePythonProject,draftPythonWithPhone,parseAndroidDesign} from './dnz-router';
 it('grounds routine natural requests without inventing actions',async()=>{
  const s=new AbortController().signal;
  expect(await groundedPlan('Telefonun fenerini yak ve ses seviyesini yüzde 35 ayarla',s)).toEqual({commands:[{action:'torch',number:1},{action:'volume',number:35}]});
@@ -45,4 +45,12 @@ it('tries another model when first returns invalid source, excluding paid and cu
  expect(result.attempts).toBe(2);
  expect(JSON.parse(result.source!)).toEqual(files);
  expect(vi.mocked(answer).mock.calls.map(c=>c[0].name)).toEqual(['NVIDIA','Gemma']);
+});
+
+it('accepts only bounded app layouts and arithmetic',()=>{
+ const spec={title:'Bütçe',subtitle:'Kalan tutar',theme:'ocean',fields:[{id:'income',label:'Gelir'}],results:[{label:'Toplam',unit:'₺',expr:{field:'income'}}]};
+ expect(JSON.parse(parseAndroidDesign(JSON.stringify(spec))!)).toEqual(spec);
+ expect(parseAndroidDesign(JSON.stringify({...spec,title:'<script>'}))).toBeNull();
+ expect(parseAndroidDesign(JSON.stringify({...spec,fields:[{id:'go',label:'Gelir'}]}))).toBeNull();
+ expect(parseAndroidDesign(JSON.stringify({...spec,results:[{label:'x',unit:'',expr:{field:'unknown'}}]}))).toBeNull();
 });

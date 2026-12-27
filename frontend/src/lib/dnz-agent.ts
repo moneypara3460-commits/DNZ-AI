@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
-import { draftWithConfiguredBrains, draftPythonWithPhone, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
+import { draftWithConfiguredBrains, draftPythonWithPhone, draftAndroidWithPhone, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
 import { pairedPcStatus } from './phone';
 import { utilityRequest,utilityHtml,capabilityText } from './dnz-jarvis';
-import { runCloud, cloudConnected, submitPhonePython } from './dnz-cloud';
+import { runCloud, cloudConnected, submitPhonePython, submitPhoneAndroid } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
@@ -64,6 +64,13 @@ async function generateCode(request:string,signal:AbortSignal):Promise<string|nu
 }
 export async function runAgent(input:string, signal:AbortSignal):Promise<string|null> {
   const clean=stripDnz(input);
+  const phoneAndroid=clean.match(/^telefon modeliyle android uygulaması oluştur\s*:\s*(.{2,400})$/iu);
+  if(phoneAndroid){
+    if(!cloudConnected())return 'Önce Bulut bağlantısını doğrula.';
+    const draft=await draftAndroidWithPhone(phoneAndroid[1].trim(),signal);
+    if(!draft.source||signal.aborted)return draft.attempts+' model denemesinde geçerli hesaplama uygulaması tasarımı alınamadı. APK oluşturulmadı.';
+    return submitPhoneAndroid(draft.source,signal);
+  }
   const phonePython=clean.match(/^telefon modeliyle python projesi oluştur\s*:\s*(.{2,400})$/iu);
   if(phonePython){
     if(!cloudConnected())return 'Önce Bulut bağlantısını doğrula.';

@@ -72,3 +72,8 @@ it('routes explicit Python repair and proof commands',()=>{
  expect(cloudRequest('GitHub Python onarım sonucu: dnz/python-0123456789abcdef')?.kind).toBe('python_repair_status');
  expect(cloudRequest('GitHub Python projesini onar: main')).toBeNull();
 });
+
+it('routes exact Android build lookups only',()=>{
+ expect(cloudRequest('GitHub Android derleme durumu: dnz/app-0123456789abcdef')?.kind).toBe('android_status');
+ expect(cloudRequest('GitHub Android derleme durumu: main')).toBeNull();
+});
