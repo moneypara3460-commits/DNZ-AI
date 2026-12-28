@@ -17,12 +17,14 @@ export function utilityHtml(kind:'checklist'|'calculator'):string{
  return shell+'<label for="a">Birinci sayı</label><input id="a" type="number"><label for="op">İşlem</label><select id="op"><option>+</option><option>-</option><option>×</option><option>÷</option></select><label for="b">İkinci sayı</label><input id="b" type="number"><button id="go">Hesapla</button><p id="out" aria-live="polite"></p></main><script>const calc='+calculate.toString()+';document.querySelector("#go").onclick=()=>{const a=document.querySelector("#a"),b=document.querySelector("#b"),v=a.value&&b.value?calc(Number(a.value),Number(b.value),document.querySelector("#op").value):null;document.querySelector("#out").textContent=v===null?"Geçersiz işlem":String(v)};</script></html>';
 }
 export const capabilityText=()=>[
- 'DNZ JARVIS V2 test sürümü. Yeteneğin varlığı gerçek cihaz testinin yerine geçmez.',
+ 'DNZ JARVIS V3 geliştirme sürümü. Yeteneğin varlığı gerçek cihaz testinin yerine geçmez.',
  'ENGINEER: 2D/3D oyun, doğrulanmış model tasarımlı hesaplama uygulamaları ve kaynak kod taslağı; izole Python kaynak ve test hattı; her tür yazılımı bağımsız geliştiremez.',
  'REPAIR: yalnız bilinen üç kaynak hatası; ayrı aday dal ve CI sorgusu.',
  'VISION: seçilen görsel veya Android onaylı tek ekran karesi yerel analiz; sürekli izleme yok.',
  'CONTROL: açıkça istenen destekli Android komutları; sınırsız dokunma yok.',
- 'BROWSER: izinli teknik belgeler ve Wikipedia, isteğe bağlı web arama API; site hesabı kontrolü yok.',
+ 'BROWSER: web araması, en çok üç izinli teknik belge okuma ve kaynak raporu; yapılandırılmış model ile açık istekli kod taslağı. Keyfi site açma veya bağımsız doğrulama yok.',
+ 'DOWNLOAD PRO: Bulutta belge indir: URL; izinli metin/JSON, en fazla 64 KB. Bulut belgesini kaydet ile SHA-256 kontrolünden sonra özel cihaz alanına kaydetme; Son dosyayı paylaş ile kullanıcı onaylı dışa aktarma. Otomatik çalıştırma yok.',
+ 'MODEL PRO: Bulut modelini dene; yapılandırılmış model için açık istekli canlı doğrulama, yanıt süresi ve hata kategorisi. Gerçek API bağlantısı ayrıca doğrulanmalıdır.',
  'MEMORY: şifreli yerel notlar; GitHub proje referansları ve telefonda görev kimlikleri; tüm sunucu geçmişi garanti değil.',
  'PUBLISHER: taslak, operatör ön kontrolü ve yapılandırılırsa salt okunur sürüm sorgusu; canlı Google Play yayını bağlı değil.',
  'VOICE: cihazın Türkçe sesi ve ayarlanabilir konuşma hızı, uygulama ön planda.',

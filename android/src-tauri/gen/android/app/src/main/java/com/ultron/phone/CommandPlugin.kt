@@ -144,13 +144,14 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         val dir = File(activity.filesDir, "dnz-agent").apply { mkdirs() }
         val pointer = File(dir, "latest.txt")
         if (a.action == "agentsave") {
-            if (a.text.length > 80_000) return false to "Dosya boyutu sınırı aşıldı."
+            if (a.text.length > 400_000) return false to "Dosya boyutu sınırı aşıldı."
             val json = JSONObject(a.text)
             if (json.length() != 2) return false to "Geçersiz dosya isteği."
             val kind = json.getString("kind")
             val content = json.getString("content")
-            val name = when (kind) { "game" -> "dnz-game.html"; "app" -> "dnz-app.html"; "code" -> "dnz-code.txt"; else -> return false to "Geçersiz proje türü." }
-            if (content.isBlank() || content.toByteArray(Charsets.UTF_8).size > 64_000) return false to "Geçersiz dosya içeriği."
+            if (kind != "download" && a.text.length > 80_000) return false to "Dosya boyutu sınırı aşıldı."
+            val name = when (kind) { "game" -> "dnz-game.html"; "app" -> "dnz-app.html"; "code" -> "dnz-code.txt"; "download" -> "dnz-document.txt"; else -> return false to "Geçersiz proje türü." }
+            if ((if (kind == "download") content.isEmpty() else content.isBlank()) || content.toByteArray(Charsets.UTF_8).size > (if (kind == "download") 65_536 else 64_000)) return false to "Geçersiz dosya içeriği."
             val file = File(dir, name)
             val temp = File(dir, name + ".tmp")
             temp.writeText(content, Charsets.UTF_8)
@@ -159,9 +160,9 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             return true to ("Proje dosyası kaydedildi ve içeriği doğrulandı: " + name + ".")
         }
         val name = if (pointer.isFile) pointer.readText().trim() else ""
-        if (name !in setOf("dnz-game.html", "dnz-app.html", "dnz-code.txt")) return false to "Henüz kayıtlı proje yok."
+        if (name !in setOf("dnz-game.html", "dnz-app.html", "dnz-code.txt", "dnz-document.txt")) return false to "Henüz kayıtlı proje yok."
         val file = File(dir, name)
-        if (!file.isFile || file.length() !in 1L..64_000L) return false to "Proje dosyası bulunamadı."
+        if (!file.isFile || file.length() !in 1L..(if (name == "dnz-document.txt") 65_536L else 64_000L)) return false to "Proje dosyası bulunamadı."
         if (a.action == "agentstatus") return true to ("Son proje: " + name + ", " + file.length() + " bayt. Cihazda kayıtlı; çalıştırma testi veya mağaza yüklemesi yapılmadı.")
         val export = File(activity.cacheDir, "dnz-agent-export").apply { mkdirs() }
         val copy = File(export, name)

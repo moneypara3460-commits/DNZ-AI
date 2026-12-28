@@ -20,7 +20,7 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob=readReceipts(origin)[0]?.id||'';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status'|'android_status';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status'|'android_status'|'research_pro'|'research_code'|'download_pro';prompt:string}|null{
  const t=text.trim();
  const apk=t.match(/^github android derleme durumu\s*:\s*(dnz\/app-[a-f0-9]{16})$/iu);
  if(apk)return {kind:'android_status',prompt:apk[1].toLowerCase()};
@@ -41,6 +41,12 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
  if(/^play console bağlantı durumu$/iu.test(t))return {kind:'play_status',prompt:'status'};
  if(/^bulut modelini dene$/iu.test(t))return {kind:'model_probe',prompt:'test'};
+ const download=t.match(/^bulutta belge indir\s*:\s*(https:\/\/[^\s]{2,430})$/iu);
+ if(download)return {kind:'download_pro',prompt:download[1]};
+ const report=t.match(/^ayrıntılı araştır\s*:\s*(.{2,220})$/iu);
+ if(report)return {kind:'research_pro',prompt:report[1].trim()};
+ const draft=t.match(/^araştırarak kod taslağı hazırla\s*:\s*(.{2,220})$/iu);
+ if(draft)return {kind:'research_code',prompt:draft[1].trim()};
  const web=t.match(/^[iİıI]nternette araştır\s*:\s*(.{2,250})$/iu);
  if(web)return {kind:'web_search',prompt:web[1].trim()};
  const app=t.match(/^bulutta uygulama yap\s*:\s*(.{2,400})$/iu);
@@ -61,11 +67,12 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  return {kind:m[1].toLocaleLowerCase('tr-TR')==='araştır'?'research':m[1].toLocaleLowerCase('tr-TR')==='kod yaz'?'code':m[1].toLocaleLowerCase('tr-TR')==='belge oku'?'browser':m[1].toLocaleLowerCase('tr-TR')==='oyun yap'?'game':'store',prompt:m[2].trim()};
 }
 export async function runCloud(text:string,signal:AbortSignal,automaticGame=false):Promise<string|null>{
- const request=automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:cloudRequest(text);
+ const request=cloudRequest(text)??(automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:null);
  const save=/^bulut projesini kaydet$/iu.test(text.trim());
+ const saveDownload=/^bulut belgesini kaydet$/iu.test(text.trim());
  const history=/^bulut görev geçmişi$/iu.test(text.trim());
  const resume=text.trim().match(/^bulut görevini aç\s*:\s*([a-f0-9]{32})$/iu);
- if(!request&&!save&&!history&&!resume&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
+ if(!request&&!save&&!saveDownload&&!history&&!resume&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
  const c=connection;
  if(!c)return 'Bulut sunucusu bağlı değil. Bulut düğmesinden kendi HTTPS sunucunu bağla.';
  try{
@@ -88,6 +95,13 @@ export async function runCloud(text:string,signal:AbortSignal,automaticGame=fals
    const r=await call(c,'/v1/dnz/jobs/'+lastJob+(cancel?'/cancel':''),signal,cancel?{}:undefined) as Job;
    if(r.id!==lastJob)return 'Görev kimliği uyuşmadı.';
    rememberReceipt(c.origin,r);
+   if(saveDownload){
+    if(r.kind!=='download_pro'||r.status!=='completed'||typeof r.result!=='string')return 'Tamamlanmış belge indirmesi yok.';
+    const content=await verifyDownloadArtifact(r.result);
+    if(content===null||signal.aborted||connection!==c)return 'Belge bütünlüğü doğrulanamadı.';
+    const saved=await invoke<{ok?:boolean;said?:string}>('plugin:ultroncommand|run',{action:'agentsave',lang:'tr-TR',text:JSON.stringify({kind:'download',content})});
+    return saved.ok?(saved.said||'Belge kaydedildi.')+' Çalıştırılmadı.':saved.said||'Belge kaydedilemedi.';
+   }
    if(save){
     if((r.kind!=='game'&&r.kind!=='app')||r.status!=='completed'||typeof r.result!=='string')return 'Tamamlanmış bulut projesi yok.';
     const artifact=r.kind==='app'?await verifyAppArtifact(r.result):await verifyGameArtifact(r.result);
@@ -97,8 +111,13 @@ export async function runCloud(text:string,signal:AbortSignal,automaticGame=fals
    }
    return report(r);
   }
+  if(['download_pro','research_pro','research_code'].includes(request.kind)){
+   const h=await call(c,'/v1/dnz/health',signal) as {features?:string[]};
+   if(!Array.isArray(h.features)||!h.features.includes(request.kind))return 'Sunucu bu V3 özelliğini desteklemiyor. Sunucu sürümünü güncelle.';
+   if(signal.aborted||connection!==c)return 'Bulut bağlantısı değişti; görev gönderilmedi.';
+  }
   const r=await call(c,'/v1/dnz/jobs',signal,{...request,request_id:crypto.randomUUID()}) as Job;
-  if(!/^[a-f0-9]{32}$/.test(r.id))return 'Sunucu geçerli görev kimliği vermedi.';
+  if(connection!==c||r.kind!==request.kind||!/^[a-f0-9]{32}$/.test(r.id))return 'Sunucu görev kimliği veya türü doğrulanamadı.';
   lastJob=r.id;rememberReceipt(c.origin,r);
   if(request.kind==='app')return finishGame(c,r,signal,'app');
   if(request.kind==='game')return finishGame(c,r,signal);
@@ -117,6 +136,12 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 export function report(j:Job){
+ if(j.kind==='download_pro'&&j.status==='completed'&&typeof j.result==='string'){
+  try{const r=JSON.parse(j.result);
+   if(r.format!=='dnz-download-v1'||r.executed!==false||!Number.isInteger(r.size)||r.size<1||r.size>65536||!(/^[a-f0-9]{64}$/.test(r.sha256)))return 'İndirme sonucu geçersiz.';
+   return 'Teknik dosya sunucuda alındı: '+r.size+' bayt. Sunucunun bildirdiği SHA-256: '+r.sha256+'. Telefona kaydetmek için Bulut belgesini kaydet de. Çalıştırılmadı.';
+  }catch{return 'İndirme sonucu okunamadı.';}
+ }
  if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='android_source'||j.kind==='android_status')){
   try{const r=JSON.parse(j.result);
    if(j.kind==='android_source')return 'Android hesaplama uygulaması projesi oluşturuldu: '+r.branch+'. APK henüz doğrulanmadı. GitHub Android derleme durumu: '+r.branch;
@@ -143,7 +168,12 @@ export function report(j:Job){
  if(j.status==='completed'&&typeof j.result==='string'&&['play_status','model_probe','github_inspect'].includes(j.kind||'')){
   try{const r=JSON.parse(j.result);
    if(j.kind==='play_status')return r.status==='metadata_verified'?'Google Play sürüm bilgisi doğrulandı: '+r.package+' / '+r.version_code+'. Yayın durumu doğrulanmadı.':r.status==='not_configured'?'Google Play yetkili bağlantısı henüz yapılandırılmadı.':'Google Play sürümü veya erişim doğrulanamadı.';
-   if(j.kind==='model_probe')return r.live_test===true?'Bulut modeli canlı yanıt testini geçti: '+r.provider+' / '+r.model:'Bulut modeli beklenen test cevabını vermedi.';
+   if(j.kind==='model_probe'){
+    const elapsed=Number.isFinite(r.elapsed_ms)&&r.elapsed_ms>=0?' Yanıt süresi: '+r.elapsed_ms+' ms.':'';
+    if(r.live_test===true)return 'Bulut modeli canlı yanıt testini geçti: '+r.provider+' / '+r.model+'.'+elapsed;
+    const reasons:Record<string,string>={not_configured:'Model ayarları eksik.',authentication:'API kimlik doğrulaması başarısız.',access_denied:'Model erişim izni yok.',model_unavailable:'Model bulunamadı.',rate_or_quota_limit:'İstek veya kota sınırı.',payment_required:'Sağlayıcı ödeme istiyor.',request_rejected:'Sağlayıcı isteği reddetti.',provider_error:'Sağlayıcı hatası.',connection_error:'Bağlantı veya zaman aşımı.',invalid_response:'Geçersiz sağlayıcı yanıtı.',unexpected_reply:'Beklenen doğrulama cevabı gelmedi.',request_failed:'İstek başarısız.'};
+    return 'Bulut modeli doğrulanamadı. '+(Object.prototype.hasOwnProperty.call(reasons,r.status)?reasons[r.status]:'Beklenen test cevabı gelmedi.')+elapsed;
+   }
    const b=r.initial;
    if(r.repair?.verification?.repair_status==='verified_ci')return 'Onarım adayı doğrulandı. Cihaz testi yapılmadı. '+(r.repair.verification.apk_url||'');
    if(r.repair?.candidate_branch)return 'Onarım adayı: '+r.repair.candidate_branch+'. GitHub onarım sonucu: '+b.branch+' komutuyla kontrol et.';
@@ -243,4 +273,19 @@ export async function submitPhoneAndroid(source:string,signal:AbortSignal):Promi
   lastJob=row.id;rememberReceipt(c.origin,row);
   return 'Modelin Android tasarımı doğrulamaya iletildi. Bulut görevi durumu komutuyla sonucu öğren.';
  }catch{return 'Android tasarımı gönderimi doğrulanamadı; otomatik tekrar yapılmadı.';}
+}
+
+export async function verifyDownloadArtifact(raw:string):Promise<string|null>{
+ try{
+  if(raw.length>100000)return null;
+  const a=JSON.parse(raw);
+  if(a.format!=='dnz-download-v1'||a.name!=='document.txt'||a.executed!==false||!['text/plain','application/json'].includes(a.mime)||!Number.isInteger(a.size)||a.size<1||a.size>65536||typeof a.content_base64!=='string'||!(/^[a-f0-9]{64}$/.test(a.sha256)))return null;
+  const bytes=Uint8Array.from(atob(a.content_base64),v=>v.charCodeAt(0));
+  if(bytes.length!==a.size)return null;
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(hash!==a.sha256)return null;
+  const content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(content))return null;
+  return content;
+ }catch{return null;}
 }
