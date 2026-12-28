@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'vitest';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
-import {cloudOrigin,cloudRequest,connectCloud,disconnectCloud,runCloud,verifyDownloadArtifact,verifyGameArtifact} from './dnz-cloud';
+import {cloudOrigin,cloudRequest,connectCloud,disconnectCloud,runCloud,report,verifyDownloadArtifact,verifyGameArtifact} from './dnz-cloud';
 it('allows HTTPS origin only and bounded explicit tasks',()=>{
  expect(cloudOrigin('https://agent.example.com')).toBe('https://agent.example.com');
  for(const s of ['http://agent.example.com','https://user@agent.example.com','https://agent.example.com/other','https://127.0.0.1','https://agent.example.com?x=1'])expect(cloudOrigin(s)).toBeNull();
@@ -97,4 +97,12 @@ it('routes explicit download and rejects altered document bytes',async()=>{
  expect(await verifyDownloadArtifact(JSON.stringify({...a,content_base64:btoa('altered  text')}))).toBeNull();
  expect(await verifyDownloadArtifact(JSON.stringify({...a,name:'test.apk'}))).toBeNull();
  expect(await verifyDownloadArtifact(JSON.stringify({...a,executed:true}))).toBeNull();
+});
+
+it('reports model diagnostics without claiming failed verification succeeded',()=>{
+ const job={id:'a'.repeat(32),kind:'model_probe',status:'completed'};
+ expect(report({...job,result:JSON.stringify({live_test:true,provider:'openai',model:'test',elapsed_ms:123})})).toContain('123 ms');
+ expect(report({...job,result:JSON.stringify({live_test:false,status:'rate_or_quota_limit',elapsed_ms:50})})).toContain('kota');
+ expect(report({...job,result:JSON.stringify({live_test:false,status:'authentication'})})).toContain('kimlik doğrulaması');
+ expect(report({...job,result:JSON.stringify({live_test:false,status:'not_configured'})})).toContain('ayarları eksik');
 });
