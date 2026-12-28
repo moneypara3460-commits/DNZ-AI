@@ -61,9 +61,14 @@ def model_config():
     return provider,key,model
 def model_answer(prompt, system, max_tokens=2048):
     provider,key,model=model_config()
-    data=json.dumps({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"max_tokens":max_tokens,"stream":False}).encode()
+    payload={"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"max_tokens":max_tokens,"stream":False}
+    if provider=="openrouter":
+        payload["reasoning"]={"exclude":True}
+    data=json.dumps(payload).encode()
     response=network(MODEL_ENDPOINTS[provider],data,{"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-    result=response["choices"][0]["message"]["content"]
+    choice=response["choices"][0]
+    result=choice["message"]["content"]
+    if not result and choice.get("finish_reason")=="length":raise ValueError("output token budget exhausted")
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def model_probe():
@@ -76,7 +81,7 @@ def model_probe():
     status="unexpected_reply"
     try:
         challenge="DNZ_"+secrets.token_hex(8)
-        reply=model_answer("Reply with only "+challenge,"Connectivity check; no tools.",max_tokens=64)
+        reply=model_answer("Reply with only "+challenge,"Connectivity check; no tools.",max_tokens=1024 if provider=="openrouter" else 64)
         if reply.strip()==challenge:status="verified"
     except HTTPError as exc:
         status={401:"authentication",403:"access_denied",404:"model_unavailable",429:"rate_or_quota_limit",402:"payment_required",400:"request_rejected"}.get(exc.code,"provider_error")
