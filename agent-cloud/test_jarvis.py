@@ -25,3 +25,34 @@ class JarvisTests(unittest.TestCase):
         s=compare_documents(urls,lambda u:"<p>Some documentation about programming and JSON and regular expressions.</p>")
         self.assertIn("json.html",s);self.assertIn("re.html",s)
         with self.assertRaises(ValueError):compare_documents("https://localhost/x | "+urls)
+
+    def test_model_probe_nonce_and_budget(self):
+        with patch.dict(os.environ,{"DNZ_MODEL_PROVIDER":"openai","DNZ_MODEL_API_KEY":"private","DNZ_MODEL_NAME":"test-model"}):
+            def send(url,data,headers):
+                body=json.loads(data)
+                self.assertEqual(body["max_tokens"],64)
+                challenge=body["messages"][1]["content"].split()[-1]
+                return {"choices":[{"message":{"content":challenge}}]}
+            with patch.object(worker,"network",side_effect=send) as n:
+                result=json.loads(worker.execute("model_probe","test"))
+                self.assertTrue(result["live_test"])
+                self.assertEqual(result["status"],"verified")
+                self.assertGreaterEqual(result["elapsed_ms"],0)
+                self.assertEqual(n.call_count,1)
+                self.assertNotIn("private",json.dumps(result))
+    def test_model_probe_failures(self):
+        from urllib.error import HTTPError
+        with patch.dict(os.environ,{"DNZ_MODEL_PROVIDER":"openai","DNZ_MODEL_API_KEY":"private","DNZ_MODEL_NAME":"test-model"}):
+            for code,status in [(401,"authentication"),(429,"rate_or_quota_limit"),(402,"payment_required"),(503,"provider_error")]:
+                with patch.object(worker,"network",side_effect=HTTPError("https://example.com",code,"private",{},None)) as n:
+                    result=worker.model_probe()
+                    self.assertFalse(result["live_test"])
+                    self.assertEqual(result["status"],status)
+                    self.assertNotIn("private",json.dumps(result))
+                    self.assertEqual(n.call_count,1)
+            with patch.object(worker,"network",return_value={"choices":[{"message":{"content":"DNZ_OK"}}]}):
+                self.assertEqual(worker.model_probe()["status"],"unexpected_reply")
+        with patch.dict(os.environ,{"DNZ_MODEL_API_KEY":""}):
+            with patch.object(worker,"network") as n:
+                self.assertEqual(worker.model_probe()["status"],"not_configured")
+                n.assert_not_called()
