@@ -2,6 +2,7 @@
 import os, json, sqlite3, secrets, re, threading, time, html
 from browser_reader import allowed_url, read_public_page, compare_documents, web_search
 from download_pro import download
+from engineer_v4 import run as run_engineer
 from research_pro import report as research_report, render_report, research_draft
 from game_pipeline import make_game
 from app_builder import make_app
@@ -21,7 +22,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status", "python_source", "python_repair", "python_repair_status", "android_source", "android_status", "research_pro", "research_code", "download_pro"}
+KINDS = {"engineer_v4", "research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status", "python_source", "python_repair", "python_repair_status", "android_source", "android_status", "research_pro", "research_code", "download_pro"}
 RESUMABLE={"github_status","github_build","github_projects","github_repair_status","python_status","python_repair_status","model_status","godot","store","android_status"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
@@ -92,6 +93,7 @@ def model_probe():
             "status":status,"elapsed_ms":max(0,round((time.monotonic()-start)*1000))}
 
 def execute(kind,prompt):
+    if kind=="engineer_v4":return run_engineer(prompt,model_answer,execute,db)
     if kind=="download_pro":return json.dumps(download(prompt),ensure_ascii=False)
     if kind=="research_pro":return render_report(research_report(prompt,network))
     if kind=="research_code":
@@ -163,7 +165,7 @@ def init():
 def submit(body):
     if set(body)!={"kind","prompt","request_id"}: raise ValueError("invalid keys")
     k,p,r=body["kind"],body["prompt"],body["request_id"]
-    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=(40000 if k=="python_source" else 12000 if k=="android_source" else 450) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r):raise ValueError("invalid request")
+    if not isinstance(k,str) or k not in KINDS or not isinstance(p,str) or not 2<=len(p.strip())<=(40000 if k=="python_source" else 12000 if k=="android_source" else 2000 if k=="engineer_v4" else 450) or not isinstance(r,str) or not re.fullmatch(r"[a-f0-9-]{36}",r):raise ValueError("invalid request")
     if k=="python_source":
         validate_python(p)
         if re.search(r"(?:ghp_|github_pat_|sk-[A-Za-z0-9_-]{15,}|AIza[A-Za-z0-9_-]{30,})",p):raise ValueError("credential-like source")
@@ -247,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
         supplied=self.headers.get("Authorization","")
         if not TOKEN or not secrets.compare_digest(supplied.encode(),("Bearer "+TOKEN).encode()):return self.respond(401,{"error":"unauthorized"})
         try:
-            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code","download_pro","model_probe_v2"],"storage":"sqlite","persistent_disk_required":True})
+            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code","download_pro","model_probe_v2","engineer_v4"],"storage":"sqlite","persistent_disk_required":True})
             if not post and self.path=="/v1/dnz/jobs":return self.respond(200,{"jobs":history()})
             if post and self.path=="/v1/dnz/jobs":
                 n=int(self.headers.get("Content-Length","0"))
