@@ -57,7 +57,7 @@ def model_config():
     provider=os.getenv("DNZ_MODEL_PROVIDER","openai")
     key,model=os.getenv("DNZ_MODEL_API_KEY",""),os.getenv("DNZ_MODEL_NAME","")
     if provider not in MODEL_ENDPOINTS or not key or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,120}",model):raise ValueError("server model not configured")
-    if provider=="openrouter" and not model.endswith(":free"):raise ValueError("only explicitly free OpenRouter models permitted")
+    if provider=="openrouter" and model!="openrouter/free" and not model.endswith(":free"):raise ValueError("only explicitly free OpenRouter models permitted")
     return provider,key,model
 def model_answer(prompt, system, max_tokens=2048):
     provider,key,model=model_config()
