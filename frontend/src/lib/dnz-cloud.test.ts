@@ -106,3 +106,19 @@ it('reports model diagnostics without claiming failed verification succeeded',()
  expect(report({...job,result:JSON.stringify({live_test:false,status:'authentication'})})).toContain('kimlik doğrulaması');
  expect(report({...job,result:JSON.stringify({live_test:false,status:'not_configured'})})).toContain('ayarları eksik');
 });
+
+it('keeps explicit research ahead of automatic game routing and rejects old servers',async()=>{
+ const signal=new AbortController().signal;
+ const id='b'.repeat(32);
+ const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>({service:'dnz-agent-v3',features:[]})});
+ vi.stubGlobal('fetch',fetchMock);
+ try{
+  expect(await connectCloud('https://agent.example.com','x'.repeat(32),signal)).toBe(true);
+  expect(await runCloud('Araştırarak kod taslağı hazırla: oyun yap',signal,true)).toContain('Sunucu bu V3 özelliğini desteklemiyor');
+  expect(fetchMock.mock.calls.every(c=>String(c[0]).endsWith('/health'))).toBe(true);
+  fetchMock.mockImplementation(async(url,options)=>({ok:true,json:async()=>String(url).endsWith('/health')?{features:['research_code']}:{id,kind:'research_code',status:'queued'}}));
+  expect(await runCloud('Araştırarak kod taslağı hazırla: oyun yap',signal,true)).toContain('sırada');
+  const body=JSON.parse(fetchMock.mock.calls.at(-1)![1].body);
+  expect(body.kind).toBe('research_code');
+ }finally{disconnectCloud();vi.unstubAllGlobals();}
+});
