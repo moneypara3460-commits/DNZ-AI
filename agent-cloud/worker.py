@@ -14,6 +14,7 @@ from github_tool import status as github_status, make_branch as github_branch, b
 from repair import repair_branch, verify_repair
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, quote
 from pathlib import Path
 
@@ -58,13 +59,33 @@ def model_config():
     if provider not in MODEL_ENDPOINTS or not key or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,120}",model):raise ValueError("server model not configured")
     if provider=="openrouter" and not model.endswith(":free"):raise ValueError("only explicitly free OpenRouter models permitted")
     return provider,key,model
-def model_answer(prompt, system):
+def model_answer(prompt, system, max_tokens=2048):
     provider,key,model=model_config()
-    data=json.dumps({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"max_tokens":2048,"stream":False}).encode()
+    data=json.dumps({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"max_tokens":max_tokens,"stream":False}).encode()
     response=network(MODEL_ENDPOINTS[provider],data,{"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     result=response["choices"][0]["message"]["content"]
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
+def model_probe():
+    """One explicit request, no automatic retry or provider fallback; never expose raw errors."""
+    try:
+        provider,_,model=model_config()
+    except ValueError:
+        return {"configured":False,"live_test":False,"status":"not_configured"}
+    start=time.monotonic()
+    status="unexpected_reply"
+    try:
+        challenge="DNZ_"+secrets.token_hex(8)
+        reply=model_answer("Reply with only "+challenge,"Connectivity check; no tools.",max_tokens=64)
+        if reply.strip()==challenge:status="verified"
+    except HTTPError as exc:
+        status={401:"authentication",403:"access_denied",404:"model_unavailable",429:"rate_or_quota_limit",402:"payment_required",400:"request_rejected"}.get(exc.code,"provider_error")
+    except (TimeoutError, URLError):status="connection_error"
+    except (ValueError, TypeError, KeyError, IndexError):status="invalid_response"
+    except Exception:status="request_failed"
+    return {"provider":provider,"model":model,"configured":True,"live_test":status=="verified",
+            "status":status,"elapsed_ms":max(0,round((time.monotonic()-start)*1000))}
+
 def execute(kind,prompt):
     if kind=="download_pro":return json.dumps(download(prompt),ensure_ascii=False)
     if kind=="research_pro":return render_report(research_report(prompt,network))
@@ -88,9 +109,7 @@ def execute(kind,prompt):
     if kind=="web_search":return web_search(prompt,network)
     if kind=="play_status":return json.dumps(version_status(),ensure_ascii=False)
     if kind=="model_probe":
-        provider,_,model=model_config()
-        reply=model_answer("Reply with only DNZ_OK","Connectivity check; no tools.")
-        return json.dumps({"provider":provider,"model":model,"live_test":reply.strip()=="DNZ_OK"})
+        return json.dumps(model_probe())
     if kind=="github_inspect":
         before=build_status(prompt)
         if before.get("build_status")=="failed" and before.get("conclusion")=="failure":
@@ -214,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         supplied=self.headers.get("Authorization","")
         if not TOKEN or not secrets.compare_digest(supplied.encode(),("Bearer "+TOKEN).encode()):return self.respond(401,{"error":"unauthorized"})
         try:
-            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code","download_pro"],"storage":"sqlite","persistent_disk_required":True})
+            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code","download_pro","model_probe_v2"],"storage":"sqlite","persistent_disk_required":True})
             if not post and self.path=="/v1/dnz/jobs":return self.respond(200,{"jobs":history()})
             if post and self.path=="/v1/dnz/jobs":
                 n=int(self.headers.get("Content-Length","0"))
