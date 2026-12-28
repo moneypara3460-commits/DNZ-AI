@@ -12,7 +12,7 @@ class JarvisTests(unittest.TestCase):
         with patch.dict(os.environ,{"DNZ_GITHUB_REPO":"test/game","DNZ_GITHUB_TOKEN":"fake"}):
             self.assertEqual(len(project_inventory(send)["projects"]),1)
     def test_models_fixed_destinations(self):
-        for provider,model in (("google","gemini-test"),("nvidia","nvidia/test"),("openrouter","test/model:free")):
+        for provider,model in (("google","gemini-test"),("nvidia","nvidia/test"),("openrouter","test/model:free"),("openrouter","openrouter/free")):
             with patch.dict(os.environ,{"DNZ_MODEL_PROVIDER":provider,"DNZ_MODEL_API_KEY":"fake","DNZ_MODEL_NAME":model}):
                 with patch.object(worker,"network",return_value={"choices":[{"message":{"content":"test"}}]}) as n:
                     self.assertEqual(worker.model_answer("hello","draft"),"test")
