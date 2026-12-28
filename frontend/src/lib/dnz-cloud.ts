@@ -167,7 +167,7 @@ export function report(j:Job){
     const elapsed=Number.isFinite(r.elapsed_ms)&&r.elapsed_ms>=0?' Yanıt süresi: '+r.elapsed_ms+' ms.':'';
     if(r.live_test===true)return 'Bulut modeli canlı yanıt testini geçti: '+r.provider+' / '+r.model+'.'+elapsed;
     const reasons:Record<string,string>={not_configured:'Model ayarları eksik.',authentication:'API kimlik doğrulaması başarısız.',access_denied:'Model erişim izni yok.',model_unavailable:'Model bulunamadı.',rate_or_quota_limit:'İstek veya kota sınırı.',payment_required:'Sağlayıcı ödeme istiyor.',request_rejected:'Sağlayıcı isteği reddetti.',provider_error:'Sağlayıcı hatası.',connection_error:'Bağlantı veya zaman aşımı.',invalid_response:'Geçersiz sağlayıcı yanıtı.',unexpected_reply:'Beklenen doğrulama cevabı gelmedi.',request_failed:'İstek başarısız.'};
-    return 'Bulut modeli doğrulanamadı. '+(Object.hasOwn(reasons,r.status)?reasons[r.status]:'Beklenen test cevabı gelmedi.')+elapsed;
+    return 'Bulut modeli doğrulanamadı. '+(Object.prototype.hasOwnProperty.call(reasons,r.status)?reasons[r.status]:'Beklenen test cevabı gelmedi.')+elapsed;
    }
    const b=r.initial;
    if(r.repair?.verification?.repair_status==='verified_ci')return 'Onarım adayı doğrulandı. Cihaz testi yapılmadı. '+(r.repair.verification.apk_url||'');
