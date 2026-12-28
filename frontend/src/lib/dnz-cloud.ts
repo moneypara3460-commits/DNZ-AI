@@ -20,7 +20,7 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob=readReceipts(origin)[0]?.id||'';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status'|'android_status'|'research_pro'|'research_code';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status'|'android_status'|'research_pro'|'research_code'|'download_pro';prompt:string}|null{
  const t=text.trim();
  const apk=t.match(/^github android derleme durumu\s*:\s*(dnz\/app-[a-f0-9]{16})$/iu);
  if(apk)return {kind:'android_status',prompt:apk[1].toLowerCase()};
@@ -41,6 +41,8 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
  if(/^play console bağlantı durumu$/iu.test(t))return {kind:'play_status',prompt:'status'};
  if(/^bulut modelini dene$/iu.test(t))return {kind:'model_probe',prompt:'test'};
+ const download=t.match(/^bulutta belge indir\s*:\s*(https:\/\/[^\s]{2,430})$/iu);
+ if(download)return {kind:'download_pro',prompt:download[1]};
  const report=t.match(/^ayrıntılı araştır\s*:\s*(.{2,220})$/iu);
  if(report)return {kind:'research_pro',prompt:report[1].trim()};
  const draft=t.match(/^araştırarak kod taslağı hazırla\s*:\s*(.{2,220})$/iu);
@@ -121,6 +123,12 @@ export async function verifyGameArtifact(raw:string):Promise<{content:string;tit
  }catch{return null;}
 }
 export function report(j:Job){
+ if(j.kind==='download_pro'&&j.status==='completed'&&typeof j.result==='string'){
+  try{const r=JSON.parse(j.result);
+   if(r.format!=='dnz-download-v1'||r.executed!==false||!Number.isInteger(r.size)||r.size<1||r.size>65536||!(/^[a-f0-9]{64}$/.test(r.sha256)))return 'İndirme sonucu geçersiz.';
+   return 'Teknik dosya sunucuda alındı: '+r.size+' bayt. Sunucunun bildirdiği SHA-256: '+r.sha256+'. Telefona kaydedilmedi; çalıştırılmadı.';
+  }catch{return 'İndirme sonucu okunamadı.';}
+ }
  if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='android_source'||j.kind==='android_status')){
   try{const r=JSON.parse(j.result);
    if(j.kind==='android_source')return 'Android hesaplama uygulaması projesi oluşturuldu: '+r.branch+'. APK henüz doğrulanmadı. GitHub Android derleme durumu: '+r.branch;
