@@ -1,5 +1,6 @@
 """Bounded V4 orchestration. Model output is data, never executable instructions."""
 import json,re,sqlite3,time
+from project_v4 import asset_mesh,create_python,project_list,refresh,repair,check_repair
 ROUTES={"chat","research","code","python","game","app","plan"}
 STAGES=("master","knowledge","learning","coding","execution","game","assets","repair","memory","project")
 def parse_route(raw):
@@ -27,6 +28,15 @@ def recall(db,query):
         r=c.execute("SELECT evidence,retrieved FROM v4_knowledge WHERE query=? AND retrieved>?",(query[:220],time.time()-86400*7)).fetchone()
         return dict(r) if r else None
 def run(prompt,model,execute,db):
+    # Explicit, bounded operations; classification never grants write permission.
+    if prompt.casefold()=="projelerimi listele":return json.dumps(project_list(db),ensure_ascii=False)
+    command=re.fullmatch(r"proje (durumu|onar|onarım sonucu)\s*:\s*([a-f0-9]{24})",prompt,re.I)
+    if command:
+        action,ident=command.groups()
+        result=refresh(db,ident) if action.casefold()=="durumu" else repair(db,ident,model) if action.casefold()=="onar" else check_repair(db,ident)
+        return json.dumps(result,ensure_ascii=False)
+    asset=re.fullmatch(r"(?:3b|3d) (?:model|varlık) oluştur\s*:\s*(küp|piramit|silindir)",prompt,re.I)
+    if asset:return json.dumps(asset_mesh({"küp":"cube","piramit":"pyramid","silindir":"cylinder"}[asset[1].casefold()]),ensure_ascii=False)
     # Classification never grants access to device, shell, publishing or arbitrary URLs.
     history=memory(db)
     context=json.dumps({"request":prompt,"previous_untrusted_turns":history},ensure_ascii=False)
@@ -43,7 +53,7 @@ def run(prompt,model,execute,db):
     elif route=="code":
         result=execute("code",prompt)
     elif route=="python":
-        result=execute("python_project",prompt)
+        result=json.dumps(create_python(db,prompt,model),ensure_ascii=False)
         result="GitHub kaynak projesi; testler henüz doğrulanmadı: "+result
     else:
         # Complex projects require research and a design, not a misleading toy artifact.
