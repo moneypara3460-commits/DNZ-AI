@@ -163,7 +163,12 @@ export function report(j:Job){
  if(j.status==='completed'&&typeof j.result==='string'&&['play_status','model_probe','github_inspect'].includes(j.kind||'')){
   try{const r=JSON.parse(j.result);
    if(j.kind==='play_status')return r.status==='metadata_verified'?'Google Play sürüm bilgisi doğrulandı: '+r.package+' / '+r.version_code+'. Yayın durumu doğrulanmadı.':r.status==='not_configured'?'Google Play yetkili bağlantısı henüz yapılandırılmadı.':'Google Play sürümü veya erişim doğrulanamadı.';
-   if(j.kind==='model_probe')return r.live_test===true?'Bulut modeli canlı yanıt testini geçti: '+r.provider+' / '+r.model:'Bulut modeli beklenen test cevabını vermedi.';
+   if(j.kind==='model_probe'){
+    const elapsed=Number.isFinite(r.elapsed_ms)&&r.elapsed_ms>=0?' Yanıt süresi: '+r.elapsed_ms+' ms.':'';
+    if(r.live_test===true)return 'Bulut modeli canlı yanıt testini geçti: '+r.provider+' / '+r.model+'.'+elapsed;
+    const reasons:Record<string,string>={not_configured:'Model ayarları eksik.',authentication:'API kimlik doğrulaması başarısız.',access_denied:'Model erişim izni yok.',model_unavailable:'Model bulunamadı.',rate_or_quota_limit:'İstek veya kota sınırı.',payment_required:'Sağlayıcı ödeme istiyor.',request_rejected:'Sağlayıcı isteği reddetti.',provider_error:'Sağlayıcı hatası.',connection_error:'Bağlantı veya zaman aşımı.',invalid_response:'Geçersiz sağlayıcı yanıtı.',unexpected_reply:'Beklenen doğrulama cevabı gelmedi.',request_failed:'İstek başarısız.'};
+    return 'Bulut modeli doğrulanamadı. '+(Object.hasOwn(reasons,r.status)?reasons[r.status]:'Beklenen test cevabı gelmedi.')+elapsed;
+   }
    const b=r.initial;
    if(r.repair?.verification?.repair_status==='verified_ci')return 'Onarım adayı doğrulandı. Cihaz testi yapılmadı. '+(r.repair.verification.apk_url||'');
    if(r.repair?.candidate_branch)return 'Onarım adayı: '+r.repair.candidate_branch+'. GitHub onarım sonucu: '+b.branch+' komutuyla kontrol et.';
