@@ -1,6 +1,6 @@
 import unittest,sqlite3,tempfile,json
 from pathlib import Path
-from engineer_v4 import run,parse_route
+from engineer_v4 import run,parse_route,learn,recall
 class EngineerTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
@@ -32,7 +32,12 @@ class EngineerTests(unittest.TestCase):
     def test_game_is_plan_not_fake_delivery(self):
         self.assertIn("henüz uygulanmadı",run("GTA tarzı oyun yap",self.model("game"),self.execute,self.db))
         self.assertNotIn("game",[x[0] for x in self.calls])
+    def test_evidence(self):
+        learn(self.db,"Godot","Arama durumu: unavailable")
+        self.assertIsNone(recall(self.db,"Godot"))
+        learn(self.db,"Godot","Arama durumu: ok | tarih\nizinli teknik belge okundu")
+        self.assertIn("teknik belge",recall(self.db,"Godot")["evidence"])
     def test_invalid_route(self):
-        for raw in ('{"route":"shell"}','{"route":"chat","command":"x"}'):
+        for raw in ('{"route":[]}','{"route":"shell"}','{"route":"chat","command":"x"}'):
             with self.assertRaises(ValueError):parse_route(raw)
 if __name__=="__main__":unittest.main()
