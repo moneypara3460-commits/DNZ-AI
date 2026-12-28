@@ -1,6 +1,7 @@
 """Single-owner DNZ V2 worker: durable, bounded jobs, no shell or browser automation."""
 import os, json, sqlite3, secrets, re, threading, time, html
 from browser_reader import allowed_url, read_public_page, compare_documents, web_search
+from download_pro import download
 from research_pro import report as research_report, render_report, research_draft
 from game_pipeline import make_game
 from app_builder import make_app
@@ -19,7 +20,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status", "python_source", "python_repair", "python_repair_status", "android_source", "android_status", "research_pro", "research_code"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status", "python_source", "python_repair", "python_repair_status", "android_source", "android_status", "research_pro", "research_code", "download_pro"}
 RESUMABLE={"github_status","github_build","github_projects","github_repair_status","python_status","python_repair_status","model_status","godot","store","android_status"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
@@ -65,6 +66,7 @@ def model_answer(prompt, system):
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def execute(kind,prompt):
+    if kind=="download_pro":return json.dumps(download(prompt),ensure_ascii=False)
     if kind=="research_pro":return render_report(research_report(prompt,network))
     if kind=="research_code":
         model_config() # explicit task; fail before search if no configured server model
@@ -153,7 +155,7 @@ def submit(body):
     if k=="documents":
         urls=[u.strip() for u in p.split("|")]
         if not 2<=len(urls)<=3 or len(set(urls))!=len(urls) or not all(allowed_url(u) for u in urls):raise ValueError("unsupported documents")
-    if k=="browser" and not allowed_url(p):raise ValueError("unsupported public URL")
+    if k in ("browser","download_pro") and not allowed_url(p):raise ValueError("unsupported public URL")
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         existing=c.execute("SELECT * FROM jobs WHERE request_id=?",(r,)).fetchone()
@@ -212,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
         supplied=self.headers.get("Authorization","")
         if not TOKEN or not secrets.compare_digest(supplied.encode(),("Bearer "+TOKEN).encode()):return self.respond(401,{"error":"unauthorized"})
         try:
-            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code"],"storage":"sqlite","persistent_disk_required":True})
+            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code","download_pro"],"storage":"sqlite","persistent_disk_required":True})
             if not post and self.path=="/v1/dnz/jobs":return self.respond(200,{"jobs":history()})
             if post and self.path=="/v1/dnz/jobs":
                 n=int(self.headers.get("Content-Length","0"))
