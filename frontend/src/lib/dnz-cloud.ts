@@ -67,7 +67,7 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  return {kind:m[1].toLocaleLowerCase('tr-TR')==='araştır'?'research':m[1].toLocaleLowerCase('tr-TR')==='kod yaz'?'code':m[1].toLocaleLowerCase('tr-TR')==='belge oku'?'browser':m[1].toLocaleLowerCase('tr-TR')==='oyun yap'?'game':'store',prompt:m[2].trim()};
 }
 export async function runCloud(text:string,signal:AbortSignal,automaticGame=false):Promise<string|null>{
- const request=automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:cloudRequest(text);
+ const request=cloudRequest(text)??(automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:null);
  const save=/^bulut projesini kaydet$/iu.test(text.trim());
  const saveDownload=/^bulut belgesini kaydet$/iu.test(text.trim());
  const history=/^bulut görev geçmişi$/iu.test(text.trim());
@@ -111,8 +111,13 @@ export async function runCloud(text:string,signal:AbortSignal,automaticGame=fals
    }
    return report(r);
   }
+  if(['download_pro','research_pro','research_code'].includes(request.kind)){
+   const h=await call(c,'/v1/dnz/health',signal) as {features?:string[]};
+   if(!Array.isArray(h.features)||!h.features.includes(request.kind))return 'Sunucu bu V3 özelliğini desteklemiyor. Sunucu sürümünü güncelle.';
+   if(signal.aborted||connection!==c)return 'Bulut bağlantısı değişti; görev gönderilmedi.';
+  }
   const r=await call(c,'/v1/dnz/jobs',signal,{...request,request_id:crypto.randomUUID()}) as Job;
-  if(!/^[a-f0-9]{32}$/.test(r.id))return 'Sunucu geçerli görev kimliği vermedi.';
+  if(connection!==c||r.kind!==request.kind||!/^[a-f0-9]{32}$/.test(r.id))return 'Sunucu görev kimliği veya türü doğrulanamadı.';
   lastJob=r.id;rememberReceipt(c.origin,r);
   if(request.kind==='app')return finishGame(c,r,signal,'app');
   if(request.kind==='game')return finishGame(c,r,signal);
