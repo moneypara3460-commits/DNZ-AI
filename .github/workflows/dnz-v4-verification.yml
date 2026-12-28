@@ -18,7 +18,7 @@ jobs:
         run: |
           cd agent-cloud
           python -m compileall -q .
-          python -m unittest -v test_engineer_v4
+          python -m unittest -v test_engineer_v4 test_project_v4
       - name: Build actual cloud image
         run: docker build -t dnz-v4-test agent-cloud
       - name: Verify packaged worker import
