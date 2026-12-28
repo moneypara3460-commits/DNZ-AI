@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'vitest';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
-import {cloudOrigin,cloudRequest,connectCloud,disconnectCloud,runCloud,verifyGameArtifact} from './dnz-cloud';
+import {cloudOrigin,cloudRequest,connectCloud,disconnectCloud,runCloud,verifyDownloadArtifact,verifyGameArtifact} from './dnz-cloud';
 it('allows HTTPS origin only and bounded explicit tasks',()=>{
  expect(cloudOrigin('https://agent.example.com')).toBe('https://agent.example.com');
  for(const s of ['http://agent.example.com','https://user@agent.example.com','https://agent.example.com/other','https://127.0.0.1','https://agent.example.com?x=1'])expect(cloudOrigin(s)).toBeNull();
@@ -83,4 +83,18 @@ it('routes explicit bounded research and research-based drafts',()=>{
  expect(cloudRequest('Araştırarak kod taslağı hazırla: Godot kamera')).toEqual({kind:'research_code',prompt:'Godot kamera'});
  expect(cloudRequest('Ayrıntılı araştır: şifre')).toBeNull();
  expect(cloudRequest('Ayrıntılı araştır: '+'x'.repeat(221))).toBeNull();
+});
+
+it('routes explicit download and rejects altered document bytes',async()=>{
+ const url='https://docs.python.org/3/library/json.html';
+ expect(cloudRequest('Bulutta belge indir: '+url)).toEqual({kind:'download_pro',prompt:url});
+ expect(cloudRequest('Bulutta belge indir: http://example.com/a')).toBeNull();
+ const content='technical text';
+ const bytes=new TextEncoder().encode(content);
+ const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ const a={format:'dnz-download-v1',name:'document.txt',mime:'text/plain',size:bytes.length,content_base64:btoa(content),sha256,executed:false};
+ expect(await verifyDownloadArtifact(JSON.stringify(a))).toBe(content);
+ expect(await verifyDownloadArtifact(JSON.stringify({...a,content_base64:btoa('altered  text')}))).toBeNull();
+ expect(await verifyDownloadArtifact(JSON.stringify({...a,name:'test.apk'}))).toBeNull();
+ expect(await verifyDownloadArtifact(JSON.stringify({...a,executed:true}))).toBeNull();
 });
