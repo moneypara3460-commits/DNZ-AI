@@ -56,3 +56,18 @@ class JarvisTests(unittest.TestCase):
             with patch.object(worker,"network") as n:
                 self.assertEqual(worker.model_probe()["status"],"not_configured")
                 n.assert_not_called()
+
+    def test_free_router_probe_budget(self):
+        with patch.dict(os.environ,{"DNZ_MODEL_PROVIDER":"openrouter","DNZ_MODEL_API_KEY":"private","DNZ_MODEL_NAME":"openrouter/free"}):
+            def send(url,data,headers):
+                body=json.loads(data)
+                self.assertEqual(body["max_tokens"],1024)
+                self.assertEqual(body["reasoning"],{"exclude":True})
+                self.assertEqual(body["model"],"openrouter/free")
+                challenge=body["messages"][1]["content"].split()[-1]
+                return {"choices":[{"message":{"content":challenge},"finish_reason":"stop"}]}
+            with patch.object(worker,"network",side_effect=send) as n:
+                self.assertTrue(worker.model_probe()["live_test"])
+                self.assertEqual(n.call_count,1)
+            with patch.object(worker,"network",return_value={"choices":[{"message":{"content":None},"finish_reason":"length"}]}):
+                self.assertFalse(worker.model_probe()["live_test"])
