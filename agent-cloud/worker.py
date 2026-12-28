@@ -1,6 +1,7 @@
 """Single-owner DNZ V2 worker: durable, bounded jobs, no shell or browser automation."""
 import os, json, sqlite3, secrets, re, threading, time, html
 from browser_reader import allowed_url, read_public_page, compare_documents, web_search
+from research_pro import report as research_report, render_report, research_draft
 from game_pipeline import make_game
 from app_builder import make_app
 from android_builder import save_android_app, android_status
@@ -18,7 +19,7 @@ from pathlib import Path
 TOKEN = os.getenv("DNZ_AGENT_TOKEN", "")
 DB = os.getenv("DNZ_AGENT_DB", "/data/jobs.sqlite3")
 ORIGINS = {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
-KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status", "python_source", "python_repair", "python_repair_status", "android_source", "android_status"}
+KINDS = {"research", "code", "store", "browser", "game", "godot", "github_status", "github_branch", "github_build", "github_repair", "github_projects", "documents", "model_status", "github_repair_status", "app", "web_search", "play_status", "model_probe", "github_inspect", "python_project", "python_status", "python_source", "python_repair", "python_repair_status", "android_source", "android_status", "research_pro", "research_code"}
 RESUMABLE={"github_status","github_build","github_projects","github_repair_status","python_status","python_repair_status","model_status","godot","store","android_status"}
 SENSITIVE = re.compile(r"şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}", re.I)
 class NoRedirect(HTTPRedirectHandler):
@@ -64,6 +65,10 @@ def model_answer(prompt, system):
     if not isinstance(result,str) or not result.strip():raise ValueError("empty model result")
     return result[:18000]
 def execute(kind,prompt):
+    if kind=="research_pro":return render_report(research_report(prompt,network))
+    if kind=="research_code":
+        model_config() # explicit task; fail before search if no configured server model
+        return research_draft(prompt,research_report(prompt,network),model_answer)
     if kind=="android_source":return json.dumps(save_android_app(prompt),ensure_ascii=False)
     if kind=="android_status":return json.dumps(android_status(prompt),ensure_ascii=False)
     if kind=="python_source":return json.dumps(save_python(validate_python(prompt)),ensure_ascii=False)
@@ -143,6 +148,7 @@ def submit(body):
     if k in ("github_build","github_repair","github_repair_status","github_inspect") and not re.fullmatch(r"dnz/generated-[a-f0-9]{16}",p):raise ValueError("invalid branch")
     if k in ("python_status","python_repair","python_repair_status") and not re.fullmatch(r"dnz/python-[a-f0-9]{16}",p):raise ValueError("invalid Python branch")
     if k=="android_status" and not re.fullmatch(r"dnz/app-[a-f0-9]{16}",p):raise ValueError("invalid Android branch")
+    if k in ("research_pro","research_code") and len(p)>220:raise ValueError("query length")
     if k=="web_search" and len(p)>250:raise ValueError("query length")
     if k=="documents":
         urls=[u.strip() for u in p.split("|")]
@@ -206,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
         supplied=self.headers.get("Authorization","")
         if not TOKEN or not secrets.compare_digest(supplied.encode(),("Bearer "+TOKEN).encode()):return self.respond(401,{"error":"unauthorized"})
         try:
-            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source"],"storage":"sqlite","persistent_disk_required":True})
+            if not post and self.path=="/v1/dnz/health":return self.respond(200,{"service":"dnz-agent-v3","features":["python_source","python_repair","safe_restart","android_source","research_pro","research_code"],"storage":"sqlite","persistent_disk_required":True})
             if not post and self.path=="/v1/dnz/jobs":return self.respond(200,{"jobs":history()})
             if post and self.path=="/v1/dnz/jobs":
                 n=int(self.headers.get("Content-Length","0"))

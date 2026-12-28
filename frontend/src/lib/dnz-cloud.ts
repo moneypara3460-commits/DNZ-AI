@@ -20,7 +20,7 @@ export async function connectCloud(raw:string,token:string,signal:AbortSignal):P
  const c={origin,token};
  try{const r=await call(c,'/v1/dnz/health',signal,undefined,70000) as {service?:string};if(r.service!=='dnz-agent-v3')return false;lastJob=readReceipts(origin)[0]?.id||'';connection=c;return true;}catch{return false;}
 }
-export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status'|'android_status';prompt:string}|null{
+export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'browser'|'game'|'godot'|'github_status'|'github_branch'|'github_build'|'github_repair'|'github_projects'|'documents'|'model_status'|'github_repair_status'|'app'|'web_search'|'play_status'|'model_probe'|'github_inspect'|'python_project'|'python_status'|'python_repair'|'python_repair_status'|'android_status'|'research_pro'|'research_code';prompt:string}|null{
  const t=text.trim();
  const apk=t.match(/^github android derleme durumu\s*:\s*(dnz\/app-[a-f0-9]{16})$/iu);
  if(apk)return {kind:'android_status',prompt:apk[1].toLowerCase()};
@@ -41,6 +41,10 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
  if(t.length>500||/şifre|parola|password|otp|cvv|iban|(?:\d[ -]?){9,}/iu.test(t))return null;
  if(/^play console bağlantı durumu$/iu.test(t))return {kind:'play_status',prompt:'status'};
  if(/^bulut modelini dene$/iu.test(t))return {kind:'model_probe',prompt:'test'};
+ const report=t.match(/^ayrıntılı araştır\s*:\s*(.{2,220})$/iu);
+ if(report)return {kind:'research_pro',prompt:report[1].trim()};
+ const draft=t.match(/^araştırarak kod taslağı hazırla\s*:\s*(.{2,220})$/iu);
+ if(draft)return {kind:'research_code',prompt:draft[1].trim()};
  const web=t.match(/^[iİıI]nternette araştır\s*:\s*(.{2,250})$/iu);
  if(web)return {kind:'web_search',prompt:web[1].trim()};
  const app=t.match(/^bulutta uygulama yap\s*:\s*(.{2,400})$/iu);

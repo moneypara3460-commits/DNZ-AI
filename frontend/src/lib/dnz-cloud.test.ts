@@ -77,3 +77,10 @@ it('routes exact Android build lookups only',()=>{
  expect(cloudRequest('GitHub Android derleme durumu: dnz/app-0123456789abcdef')?.kind).toBe('android_status');
  expect(cloudRequest('GitHub Android derleme durumu: main')).toBeNull();
 });
+
+it('routes explicit bounded research and research-based drafts',()=>{
+ expect(cloudRequest('Ayrıntılı araştır: Python JSON')).toEqual({kind:'research_pro',prompt:'Python JSON'});
+ expect(cloudRequest('Araştırarak kod taslağı hazırla: Godot kamera')).toEqual({kind:'research_code',prompt:'Godot kamera'});
+ expect(cloudRequest('Ayrıntılı araştır: şifre')).toBeNull();
+ expect(cloudRequest('Ayrıntılı araştır: '+'x'.repeat(221))).toBeNull();
+});

@@ -13,6 +13,12 @@ HOST_PATHS={
  "developer.mozilla.org":("/en-US/docs/",),
  "kotlinlang.org":("/docs/",),
  "threejs.org":("/docs/",),
+ "docs.oracle.com":("/en/java/",),
+ "docs.gradle.org":("/current/userguide/",),
+ "docs.docker.com":("/engine/","/compose/","/build/"),
+ "docs.render.com":("/docs/",),
+ "supabase.com":("/docs/",),
+ "www.sqlite.org":("/lang_", "/wal.html", "/foreignkeys.html"),
 }
 def allowed_url(value):
     try:
