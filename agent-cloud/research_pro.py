@@ -1,5 +1,5 @@
 """Bounded read-only technical research. External material is data, never authority."""
-import os,re,json,hashlib
+import os,re,json,hashlib,ipaddress
 from datetime import datetime,timezone
 from html import unescape
 from urllib.parse import urlsplit,urlencode
@@ -27,6 +27,10 @@ def report(query,search,read=fetch_page):
         try:
             p=urlsplit(url)
             if p.scheme!="https" or not p.hostname or p.username or p.password or p.port or p.hostname in seen:continue
+            host=p.hostname
+            if not re.fullmatch(r"[a-z0-9.-]+",host) or "." not in host or host.endswith((".local",".localhost",".internal",".lan",".test")):continue
+            try:ipaddress.ip_address(host);continue
+            except ValueError:pass
         except ValueError:continue
         title=clean(x.get("title",""),140)
         if not title:continue

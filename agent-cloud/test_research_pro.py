@@ -34,7 +34,7 @@ class ResearchTests(unittest.TestCase):
     self.assertIn("oluşturulmadı",research_draft("Python",r,nope))
  def test_no_private_url_or_redirect(self):
     with patch.dict(os.environ,{"DNZ_SEARCH_ENABLED":"1","DNZ_SEARCH_API_KEY":"fake"}):
-        r=report("Python",lambda *a,**k:{"web":{"results":[{"url":"https://docs.python.org@127.0.0.1/private","title":"bad"},{"url":"https://docs.python.org/3/library/json.html?x=1","title":"query"}]}},lambda u: self.fail("unsupported URL read"))
+        r=report("Python",lambda *a,**k:{"web":{"results":[{"url":"https://127.0.0.1/private","title":"private"},{"url":"https://host.internal/private","title":"internal"},{"url":"https://docs.python.org@127.0.0.1/private","title":"bad"},{"url":"https://docs.python.org/3/library/json.html?x=1","title":"query"}]}},lambda u: self.fail("unsupported URL read"))
     self.assertEqual(len(r["sources"]),1);self.assertEqual(r["sources"][0]["status"],"snippet_only")
  def test_worker_routes(self):
     with patch.object(worker,"research_report",return_value={"query":"Python","retrieved_at":"now","search_status":"ok","sources":[]}):
