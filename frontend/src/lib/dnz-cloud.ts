@@ -69,9 +69,10 @@ export function cloudRequest(text:string):{kind:'research'|'code'|'store'|'brows
 export async function runCloud(text:string,signal:AbortSignal,automaticGame=false):Promise<string|null>{
  const request=automaticGame?{kind:"game" as const,prompt:text.trim().slice(0,450)}:cloudRequest(text);
  const save=/^bulut projesini kaydet$/iu.test(text.trim());
+ const saveDownload=/^bulut belgesini kaydet$/iu.test(text.trim());
  const history=/^bulut görev geçmişi$/iu.test(text.trim());
  const resume=text.trim().match(/^bulut görevini aç\s*:\s*([a-f0-9]{32})$/iu);
- if(!request&&!save&&!history&&!resume&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
+ if(!request&&!save&&!saveDownload&&!history&&!resume&&!/^bulut (?:görevi durumu|görevini iptal et)$/iu.test(text.trim()))return null;
  const c=connection;
  if(!c)return 'Bulut sunucusu bağlı değil. Bulut düğmesinden kendi HTTPS sunucunu bağla.';
  try{
@@ -94,6 +95,13 @@ export async function runCloud(text:string,signal:AbortSignal,automaticGame=fals
    const r=await call(c,'/v1/dnz/jobs/'+lastJob+(cancel?'/cancel':''),signal,cancel?{}:undefined) as Job;
    if(r.id!==lastJob)return 'Görev kimliği uyuşmadı.';
    rememberReceipt(c.origin,r);
+   if(saveDownload){
+    if(r.kind!=='download_pro'||r.status!=='completed'||typeof r.result!=='string')return 'Tamamlanmış belge indirmesi yok.';
+    const content=await verifyDownloadArtifact(r.result);
+    if(content===null||signal.aborted||connection!==c)return 'Belge bütünlüğü doğrulanamadı.';
+    const saved=await invoke<{ok?:boolean;said?:string}>('plugin:ultroncommand|run',{action:'agentsave',lang:'tr-TR',text:JSON.stringify({kind:'download',content})});
+    return saved.ok?(saved.said||'Belge kaydedildi.')+' Çalıştırılmadı.':saved.said||'Belge kaydedilemedi.';
+   }
    if(save){
     if((r.kind!=='game'&&r.kind!=='app')||r.status!=='completed'||typeof r.result!=='string')return 'Tamamlanmış bulut projesi yok.';
     const artifact=r.kind==='app'?await verifyAppArtifact(r.result):await verifyGameArtifact(r.result);
@@ -126,7 +134,7 @@ export function report(j:Job){
  if(j.kind==='download_pro'&&j.status==='completed'&&typeof j.result==='string'){
   try{const r=JSON.parse(j.result);
    if(r.format!=='dnz-download-v1'||r.executed!==false||!Number.isInteger(r.size)||r.size<1||r.size>65536||!(/^[a-f0-9]{64}$/.test(r.sha256)))return 'İndirme sonucu geçersiz.';
-   return 'Teknik dosya sunucuda alındı: '+r.size+' bayt. Sunucunun bildirdiği SHA-256: '+r.sha256+'. Telefona kaydedilmedi; çalıştırılmadı.';
+   return 'Teknik dosya sunucuda alındı: '+r.size+' bayt. Sunucunun bildirdiği SHA-256: '+r.sha256+'. Telefona kaydetmek için Bulut belgesini kaydet de. Çalıştırılmadı.';
   }catch{return 'İndirme sonucu okunamadı.';}
  }
  if(j.status==='completed'&&typeof j.result==='string'&&(j.kind==='android_source'||j.kind==='android_status')){
@@ -255,4 +263,19 @@ export async function submitPhoneAndroid(source:string,signal:AbortSignal):Promi
   lastJob=row.id;rememberReceipt(c.origin,row);
   return 'Modelin Android tasarımı doğrulamaya iletildi. Bulut görevi durumu komutuyla sonucu öğren.';
  }catch{return 'Android tasarımı gönderimi doğrulanamadı; otomatik tekrar yapılmadı.';}
+}
+
+export async function verifyDownloadArtifact(raw:string):Promise<string|null>{
+ try{
+  if(raw.length>100000)return null;
+  const a=JSON.parse(raw);
+  if(a.format!=='dnz-download-v1'||a.name!=='document.txt'||a.executed!==false||!['text/plain','application/json'].includes(a.mime)||!Number.isInteger(a.size)||a.size<1||a.size>65536||typeof a.content_base64!=='string'||!(/^[a-f0-9]{64}$/.test(a.sha256)))return null;
+  const bytes=Uint8Array.from(atob(a.content_base64),v=>v.charCodeAt(0));
+  if(bytes.length!==a.size)return null;
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(hash!==a.sha256)return null;
+  const content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(content))return null;
+  return content;
+ }catch{return null;}
 }
