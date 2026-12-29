@@ -198,3 +198,28 @@ it('says what to do when it fails', async () => {
   native.reply = (c) => { if (c.endsWith('|cloud')) throw '429'; }; // busy, but the key is right
   expect(await tryKey(link, 'nvidia', NV)).toBe('');
 });
+
+
+describe('EVREN Android integration', () => {
+  const evren = { ...link, paid: 'other' as const, cloudKey: 'test-only', cloudBase: 'https://evren-llmapi.ssyz.org.tr/v1', cloudModel: 'deepseek-v4.1-flash', gemmaFirst: false };
+  it('routes opt-in EVREN through the native bridge with a bounded reasoning budget', async () => {
+    const f = vi.fn();
+    vi.stubGlobal('fetch', f);
+    const [route] = routes(evren, {}, ask, null, true, { max_tokens: 300 });
+    expect(route).toMatchObject({ name: 'EVREN', url: 'https://evren-llmapi.ssyz.org.tr/v1/chat/completions', key: 'test-only', body: { model: 'deepseek-v4.1-flash', max_tokens: 4096 } });
+    native.reply = (c, a) => {
+      if (c.endsWith('|cloud')) [{ text: ': keep-alive' }, { text: 'data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}' }, { text: sse('OK') }, { end: true }].forEach((m) => (a as Out).onData.onmessage(m));
+    };
+    expect(await all(route)).toBe('OK');
+    expect(f).not.toHaveBeenCalled();
+    expect(native.calls[0][1].url).toBe('https://evren-llmapi.ssyz.org.tr/v1/chat/completions');
+  });
+  it('does not use EVREN without opt-in or for images with its text model', () => {
+    expect(names(routes({ ...evren, paid: '' }, {}, ask, null, true))).toEqual(['Gemma']);
+    expect(names(routes(evren, {}, ask, 'data:image/jpeg;base64,x', true))).toEqual(['Gemma']);
+  });
+  it('reports a refused native request instead of treating it as a successful answer', async () => {
+    native.reply = (c) => { if (c.endsWith('|cloud')) throw '403'; };
+    await expect(all(routes(evren, {}, ask, null, false)[0])).rejects.toThrow('403');
+  });
+});

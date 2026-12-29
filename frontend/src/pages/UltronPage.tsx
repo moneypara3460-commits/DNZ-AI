@@ -1239,7 +1239,13 @@ export function UltronPage() {
             if (runId !== runIdRef.current) return;
             feed(delta);
           }
-          if (full) break;
+          if (full) {
+            if (route.name === 'EVREN' || reasons.some((reason) => reason.startsWith('EVREN'))) {
+              const source = route.name === 'EVREN' ? 'Yanıt kaynağı: EVREN.' : `EVREN yanıt vermedi; kullanılan model: ${route.name}. ${reasons.filter((reason) => reason.startsWith('EVREN')).join(' ')}`;
+              setLog((l) => [...l.slice(0, -1), { role: 'system', text: source }, l[l.length - 1]]);
+            }
+            break;
+          }
           reasons.push(`${route.name} had no answer.`);
         } catch (e) {
           if (runId !== runIdRef.current) return;
