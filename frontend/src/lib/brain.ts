@@ -19,6 +19,9 @@ export type Route = { name: string; url: string; key: string; body: Record<strin
 // Checked 2026-12-21. The free ones are tried in this order. `sees`: the ones for pictures.
 // reasoning_effort none: answer now instead of thinking silently first.
 // `drives`: the ones that find their way around a phone for Pilot (tested 2026-12-22; the light ones tap at random).
+const EVREN_BASE = 'https://evren-llmapi.ssyz.org.tr/v1';
+const EVREN_CHAT = `${EVREN_BASE}/chat/completions`;
+const isEvren = (base: string) => base.replace(/\/+$/, '') === EVREN_BASE;
 const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; sees: string[]; drives?: string[]; more: object }> = {
   nvidia: {
     name: 'NVIDIA',
@@ -127,6 +130,15 @@ export function routes(link: PhoneLink, pc: AiKeys, messages: Msg[], image: stri
       delete body.max_tokens;
       body.max_completion_tokens = 2000;
     }
+    if (isEvren(o.base)) {
+      // The provider shares its output budget between reasoning and the final answer.
+      // Bound each request, but leave enough room for a useful final response.
+      if (image) return; // configured DeepSeek text model is not a vision provider
+      body.max_tokens = 4096;
+      delete body.max_completion_tokens;
+      cloud.push({ name: 'EVREN', key: o.key, url: EVREN_CHAT, body });
+      return;
+    }
     cloud.push({ name, key: o.key, url: `${o.base.replace(/\/+$/, '')}/chat/completions`, body });
   };
   if (link.paid === 'other') {
@@ -224,11 +236,11 @@ const PATIENCE = 20_000; // a cloud that says nothing for this long hands over t
 export async function* answer(route: Route, messages: Msg[], image: string | null, signal: AbortSignal): AsyncGenerator<string> {
   if (!('url' in route)) return yield* native('gemma', gemmaArgs(messages, image), signal);
   const quiet = new AbortController();
-  const timer = setTimeout(() => quiet.abort(new Error('slow')), PATIENCE);
+  const timer = setTimeout(() => quiet.abort(new Error('slow')), route.url === EVREN_CHAT ? 90_000 : PATIENCE);
   const both = AbortSignal.any([signal, quiet.signal]);
   const body = JSON.stringify({ ...route.body, stream: true });
   try {
-    for await (const line of NO_CORS.test(route.url)
+    for await (const line of (route.url === EVREN_CHAT || NO_CORS.test(route.url))
       ? native('cloud', { url: route.url, key: route.key, body }, both)
       : web(route.url, route.key, body, both)) {
       const text = sseText(line);

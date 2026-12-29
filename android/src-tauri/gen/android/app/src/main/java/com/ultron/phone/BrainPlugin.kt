@@ -108,7 +108,8 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     fun cloud(invoke: Invoke) {
         val args = invoke.parseArgs(CloudArgs::class.java)
         val uri = Uri.parse(args.url)
-        if (uri.scheme != "https" || uri.authority !in CLOUDS || uri.path?.endsWith("/chat/completions") != true)
+        if (uri.scheme != "https" || uri.authority !in CLOUDS || uri.path?.endsWith("/chat/completions") != true ||
+            (uri.authority == "evren-llmapi.ssyz.org.tr" && args.url != "https://evren-llmapi.ssyz.org.tr/v1/chat/completions"))
             return invoke.reject("Not an AI service Ultron knows")
         work.execute {
             var c: HttpURLConnection? = null
@@ -118,7 +119,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                 stopNow = { work.execute { conn.disconnect() } }
                 conn.instanceFollowRedirects = false // the key goes nowhere else
                 conn.connectTimeout = 10_000
-                conn.readTimeout = 30_000
+                conn.readTimeout = if (uri.authority == "evren-llmapi.ssyz.org.tr") 90_000 else 30_000
                 conn.requestMethod = "POST"
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
@@ -644,7 +645,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private companion object {
-        val CLOUDS = setOf("integrate.api.nvidia.com", "api.anthropic.com", "api.z.ai")
+        val CLOUDS = setOf("integrate.api.nvidia.com", "api.anthropic.com", "api.z.ai", "evren-llmapi.ssyz.org.tr")
         val PAGES = mapOf(
             "openrouter" to "https://openrouter.ai/settings/keys",
             "nvidia" to "https://build.nvidia.com/settings/api-keys",

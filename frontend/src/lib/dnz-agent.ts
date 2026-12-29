@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { draftWithConfiguredBrains, draftPythonWithPhone, draftAndroidWithPhone, groundedPlan, requestedProvider, askConfiguredProvider } from './dnz-router';
 import { pairedPcStatus } from './phone';
 import { utilityRequest,utilityHtml,capabilityText } from './dnz-jarvis';
-import { runCloud, cloudConnected, submitPhonePython, submitPhoneAndroid } from './dnz-cloud';
+import { runCloud, runEngineer, cloudConnected, submitPhonePython, submitPhoneAndroid } from './dnz-cloud';
 import { executeTaskPlan, parseCommand, type Command, type TaskPlan } from './commands';
 
 const SAFE = new Set(['torch','volume','battery','louder','quieter','play','pause','next','previous','open','youtubesearch','mapssearch','websearch']);
@@ -111,8 +111,15 @@ export async function runAgent(input:string, signal:AbortSignal):Promise<string|
   }
   const game=artifactRequest(clean);
   const automaticGame=cloudConnected()&&game?.kind==='game'&&!/^(?:bulutta\s|godot\s|3d\s|github)/iu.test(clean);
-  const remote=await runCloud(clean,signal,automaticGame);
+  const remote=await runCloud(clean,signal,false);
   if(remote!==null)return remote;
+  const local=naturalPhonePlan(clean);
+  if(local)return executeTaskPlan(local,signal);
+  if(cloudConnected()&&!UNSUPPORTED.test(clean)&&!SENSITIVE.test(clean)){
+    const result=await runEngineer(clean,signal);
+    if(result!==null)return result;
+  }
+  if(automaticGame){const legacy=await runCloud(clean,signal,true);if(legacy!==null)return legacy;}
   const request=artifactRequest(input);
   if(request){
     try {

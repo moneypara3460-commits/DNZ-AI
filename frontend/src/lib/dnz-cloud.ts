@@ -289,3 +289,27 @@ export async function verifyDownloadArtifact(raw:string):Promise<string|null>{
   return content;
  }catch{return null;}
 }
+
+/** V4 is opt-in via the connected V4 server; no remote write from local device commands. */
+export async function runEngineer(text:string,signal:AbortSignal):Promise<string|null>{
+ const c=connection;
+ if(!c||signal.aborted||text.length<2||text.length>2000||/şifre|parola|password|otp|cvv|iban|kredi kartı|(?:\d[ -]?){9,}/iu.test(text))return null;
+ try{
+  const h=await call(c,'/v1/dnz/health',signal) as {features?:string[]};
+  if(!h.features?.includes('engineer_v4'))return null;
+  if(connection!==c||signal.aborted)return null;
+  let row=await call(c,'/v1/dnz/jobs',signal,{kind:'engineer_v4',prompt:text,request_id:crypto.randomUUID()}) as Job;
+  if(row.kind!=='engineer_v4'||!/^[a-f0-9]{32}$/.test(row.id))return 'V4 görev kimliği doğrulanamadı.';
+  const id=row.id;lastJob=id;rememberReceipt(c.origin,row);
+  const bounded=AbortSignal.any([signal,AbortSignal.timeout(90000)]);
+  while(row.status==='queued'||row.status==='running'){
+   if(bounded.aborted||connection!==c)return 'V4 görevi sunucuda kayıtlı. Görev kimliği: '+id;
+   await new Promise<void>(resolve=>setTimeout(resolve,1500));
+   if(bounded.aborted||connection!==c)return 'V4 görevi sunucuda kayıtlı. Görev kimliği: '+id;
+   row=await call(c,'/v1/dnz/jobs/'+id,bounded) as Job;
+   if(row.id!==id||row.kind!=='engineer_v4')return 'V4 görev kimliği uyuşmadı.';
+   rememberReceipt(c.origin,row);
+  }
+  return report(row);
+ }catch{return 'V4 bağlantısı veya görev sonucu doğrulanamadı. Otomatik yeniden gönderilmedi.';}
+}

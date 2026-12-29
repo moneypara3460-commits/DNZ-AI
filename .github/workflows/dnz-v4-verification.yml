@@ -1,0 +1,25 @@
+name: DNZ V4 verification
+on:
+  push:
+    branches: [feat/dnz-universal-engineer-v4]
+  pull_request:
+    branches: [feat/dnz-jarvis-v3]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run isolated V4 tests
+        run: |
+          cd agent-cloud
+          python -m compileall -q .
+          python -m unittest -v test_engineer_v4 test_project_v4
+      - name: Build actual cloud image
+        run: docker build -t dnz-v4-test agent-cloud
+      - name: Verify packaged worker import
+        run: docker run --rm --network none --entrypoint python dnz-v4-test -c 'import worker; assert "engineer_v4" in worker.KINDS'
