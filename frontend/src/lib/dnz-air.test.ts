@@ -7,6 +7,9 @@ describe('DNZ AIR CX007 lab',()=>{
   it('never enables hardware',()=>expect(AIR_HARDWARE_LOCK).toBe(true));
   it('parses only scoped air requests',()=>{
     expect(parseAir('DNZ AIR durum')).toBe('status');
+    expect(parseAir('DNZ AİR DURUM')).toBe('status');
+    expect(parseAir('DNZ AIR WI-FI AYARLARINI AÇ')).toBe('wifi');
+    expect(parseAir('DNZ  AIR wifi ayarları')).toBe('wifi');
     expect(parseAir('Drone Wi-Fi ayarlarını aç')).toBe('wifi');
     expect(parseAir('drone kalk')).toBe('blocked');
     expect(parseAir('DNZ AIR motorları çalıştır')).toBe('blocked');
