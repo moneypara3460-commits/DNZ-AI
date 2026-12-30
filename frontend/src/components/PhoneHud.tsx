@@ -1,3 +1,4 @@
+import { DnzAirPanel } from './DnzAirPanel';
 import { invoke } from '@tauri-apps/api/core';
 import { buildLinks } from '../lib/dnz-jarvis';
 import { onBackButtonPress } from '@tauri-apps/api/app';
@@ -66,6 +67,7 @@ export function PhoneHud(p: {
   turkish: boolean;
 }) {
   const { phase, log } = p;
+  const [airPanel,setAirPanel]=useState(false);
   const [cloudPanel,setCloudPanel]=useState(false);
   const [cloudUrl,setCloudUrl]=useState('');
   const [cloudToken,setCloudToken]=useState('');
@@ -122,10 +124,12 @@ export function PhoneHud(p: {
       </header>
 
       <div className="ph-tools">
+      <button type="button" className="ph-tool" disabled={busy} onClick={()=>{setCloudPanel(false);setAirPanel(true);}}>DNZ AIR</button>
       <button type="button" className="ph-tool" aria-pressed={p.handsFree} onClick={p.onHandsFree} title="Yalnızca uygulama ön plandayken sesli dinleme" aria-label={p.handsFree ? 'Eller serbest dinlemeyi kapat' : 'Eller serbest dinlemeyi aç'}><Mic size={18}/>{p.handsFree ? ' Açık' : ' Sesli mod'}</button>
       {!p.linked && <button type="button" className="ph-tool" disabled={busy} onClick={()=>{p.onScreen(p.draft,true);p.onDraft('');}}>Ekranı incele</button>}
       <button type="button" className="ph-tool" onClick={()=>setCloudPanel(v=>!v)} aria-label="Bulut bağlantısı">Bulut {cloudConnected()? "●": ""}</button>
       </div>
+      {airPanel && <DnzAirPanel close={()=>setAirPanel(false)}/>}
       {cloudPanel && <div style={{position:'absolute',inset:'12% 5% auto',zIndex:9,background:'#17212b',padding:16,borderRadius:12,display:'grid',gap:12,color:'white'}}>
         <b>DNZ Bulut bağlantısı</b><span>Kendi HTTPS görev sunucuna bağlan. Anahtar yalnızca bu oturumda tutulur.</span>
         <input value={cloudUrl} onChange={e=>setCloudUrl(e.target.value)} placeholder="https://agent.example.com" autoComplete="off" />
