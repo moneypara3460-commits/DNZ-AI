@@ -47,6 +47,10 @@ jobs:
         working-directory: frontend
         run: |
           npm install --global npm@11.19.0
+          # One-time lockfile repair diagnostic. Never bypass the audit or build from an uncommitted lock.
+          npm update minimatch --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff -- package-lock.json
+          git diff --exit-code -- package-lock.json
           npm ci
           node --test scripts/check-audit.node-test.mjs
           status=0
