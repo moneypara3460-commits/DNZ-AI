@@ -14,6 +14,10 @@ describe('DNZ AIR CX007 lab',()=>{
     expect(parseAir('drone kalk')).toBe('blocked');
     expect(parseAir('DNZ AIR motorları çalıştır')).toBe('blocked');
     expect(parseAir('telefonun ışığını aç')).toBeNull();
+    expect(parseAir('DRONE WIFI AYARLARI')).toBe('wifi');
+    expect(parseAir('DNZ AIR WI-FI ayarlarını aç!')).toBe('wifi');
+    expect(parseAir('DNZ AIR')).toBe('status');
+    expect(parseAir('drone wifi ayarlarını aç ve kalk')).toBe('blocked');
   });
   it('stopped simulation needs explicit reset',()=>{
     expect(simulateAir('grounded','takeoff')).toBe('hovering');

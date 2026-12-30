@@ -15,7 +15,7 @@ export function simulateAir(state: SimState, action: SimAction): SimState {
 
 export function parseAir(text: string): AirCommand | null {
   // Turkish casing turns ASCII AIR into aır and WIFI into wıfı; normalize only the English labels.
-  const s = text.trim().toLocaleLowerCase('tr-TR').replace(/\ba[ıi]r\b/gu, 'air').replace(/\bw[ıi]-?f[ıi]\b/gu, 'wifi').replace(/\s+/gu, ' ').replace(/[.!?]+$/, '').trim();
+  const s = text.trim().toLocaleLowerCase('tr-TR').replace(/(^|\s)a[ıi]r(?=\s|$|[.!?])/gu, '$1air').replace(/(^|\s)w[ıi]-?f[ıi](?=\s|$|[.!?])/gu, '$1wifi').replace(/\s+/gu, ' ').replace(/[.!?]+$/, '').trim();
   if (!/^(?:dnz\s+air|drone|dron)(?:\s|$)/u.test(s)) return null;
   if (/^(?:dnz\s+air|drone|dron)(?:\s+(?:durum|durumu|bağlantı|bağlantı durumu))?$/u.test(s)) return 'status';
   if (/^(?:dnz\s+air|drone|dron)\s+(?:wi-fi|wifi)\s+(?:ayarları|ayarlarını aç)$/u.test(s)) return 'wifi';
