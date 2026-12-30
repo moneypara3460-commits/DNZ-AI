@@ -13,6 +13,7 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
+import { airReply, parseAir } from '../lib/dnz-air';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
 import { LinkQr, PhoneLinkSettings, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
@@ -968,6 +969,22 @@ export function UltronPage() {
       go('thinking');
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
+
+      // Local read-only AIR requests are handled before AI or cloud dispatch.
+      const air = onPhone() ? parseAir(text) : null;
+      if (air) {
+        pendingModelPlan.current = null;
+        const result = air === 'wifi' && spoken
+          ? 'Wi-Fi ayarlarını açmak için DNZ AIR ekranındaki düğmeyi kullan.'
+          : await airReply(air);
+        if (runId !== runIdRef.current || abort.signal.aborted) return;
+        say({role:'ultron',text:result});
+        go('speaking');
+        await playBrowser(result,runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      }
 
       // A local model may propose a plan, but only an exact typed approval on the next turn executes it.
       const reviewedPlan = pendingModelPlan.current;

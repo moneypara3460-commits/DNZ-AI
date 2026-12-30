@@ -10,6 +10,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
@@ -63,6 +65,17 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
+        if (a.action == "airstatus") {
+            // Read only; no SSID, address, discovery, camera access or network packet.
+            val status = try {
+                val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val wifi = cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+                if (wifi) "Telefonda Wi-Fi bağlantısı var; CX007 bağlantısı doğrulanmadı. Uçuş kilitli."
+                else "Telefonda etkin Wi-Fi ağı görülmedi. CX007 bağlantısı doğrulanmadı. Uçuş kilitli."
+            } catch (_: Exception) { "Wi-Fi bilgisi alınamadı. CX007 bağlantısı doğrulanmadı. Uçuş kilitli." }
+            invoke.resolve(JSObject().apply { put("said", status) })
+            return
+        }
         if (a.action == "agentlink") {
             activity.runOnUiThread {
                 val valid = Regex("""https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+(?:/artifacts/[0-9]+)?""").matches(a.text)

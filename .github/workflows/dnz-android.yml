@@ -2,7 +2,7 @@ name: DNZ AI Agent LAB CI
 
 on:
   push:
-    branches: [feat/dnz-autonomous-agent-v1, feat/dnz-engineer-v1, feat/dnz-repair-v1, feat/dnz-jarvis-v2, feat/dnz-jarvis-v3, feat/dnz-universal-engineer-v4]
+    branches: [feat/dnz-autonomous-agent-v1, feat/dnz-engineer-v1, feat/dnz-repair-v1, feat/dnz-jarvis-v2, feat/dnz-jarvis-v3, feat/dnz-universal-engineer-v4, feat/dnz-air-cx007-lab]
     paths:
       - 'android/**'
       - 'frontend/**'
